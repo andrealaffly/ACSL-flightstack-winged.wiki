@@ -6,9 +6,9 @@
 
 <!-- Banners for tracking repo status -->
 <h1 align="center">
-  <img src="https://img.shields.io/github/stars/andrealaffly/ACSL-flightstack?style=social" alt="GitHub Stars"/>
-  <img src="https://img.shields.io/github/forks/andrealaffly/ACSL-flightstack?style=social" alt="GitHub Forks"/>
-  <img src="https://img.shields.io/github/repo-size/andrealaffly/ACSL-flightstack" alt="Repo Size"/>
+  <img src="https://img.shields.io/github/stars/andrealaffly/ACSL-flightstack-winged?style=social" alt="GitHub Stars"/>
+  <img src="https://img.shields.io/github/forks/andrealaffly/ACSL-flightstack-winged?style=social" alt="GitHub Forks"/>
+  <img src="https://img.shields.io/github/repo-size/andrealaffly/ACSL-flightstack-winged" alt="Repo Size"/>
 </h1>
 
 
