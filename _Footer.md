@@ -1,0 +1,2 @@
+**ACSL-flightstack** — PX4-compatible offboard flight stack designed for multi-rotor UAVs
+Developed by [Mattia Gramuglia](https://github.com/mattia-gramuglia), [Giri Mugundan Kumar](https://github.com/girimugundankumar) and [Andrea L'Afflitto](https://github.com/andrealaffly)  
