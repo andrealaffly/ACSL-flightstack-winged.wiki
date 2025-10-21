@@ -16,8 +16,11 @@
 - [ACSL Flightstack-Winged Guide](ACSL-Flightstack-Winged-Guide)
 
 ## 📑 Publications
+- [Related Publications](publications)
+- [How to Cite this Work](how-to-cite-this-work)
 
 
 ## ⏳History and Fun Facts
+- [Milestones of this Simulator](history_of_simulator)
 
 
