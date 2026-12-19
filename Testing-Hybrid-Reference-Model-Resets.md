@@ -26,19 +26,19 @@ The [NMPC with hybrid MRAC foundation](NMPC-with-Hybrid-MRAC) explains both opti
 
 ## 1. Understand what can jump
 
-First distinguish the physical state from the internal state that can jump. For QUADM, let $x=[p^\top,v^\top]^\top$ be the simulated aircraft position and velocity, $x_m=[p_m^\top,v_m^\top]^\top$ the translational reference-model state, and $r_d$ the user-commanded position. At the beginning of a controller call at simulation time $t$, the code tests two conditions using the pre-reset error:
+First distinguish the physical state from the internal state that can jump. For QUADM, let $`x=[p^\top,v^\top]^\top`$ be the simulated aircraft position and velocity, $`x_m=[p_m^\top,v_m^\top]^\top`$ the translational reference-model state, and $`r_d`$ the user-commanded position. At the beginning of a controller call at simulation time $t$, the code tests two conditions using the pre-reset error:
 
-$$
+```math
 \lVert p(t)-p_m(t^-)\rVert_2 \geq \delta,\qquad t-t_{\mathrm{last}}\geq T_d .
-$$
+```
 
 When both hold and resets are enabled, the code applies
 
-$$
+```math
 x_m(t^+)=x(t)-\rho\bigl(x(t)-x_m(t^-)\bigr).
-$$
+```
 
-The supplied values are $\delta=0.30$ m, $T_d=1.0$ s, and $\rho=0.5$. Position alone triggers the jump. The jump halves the full six-component model-following error at that instant. The physical state, the commanded path, and the learned adaptive gains are retained. The rotational reference model continues its usual update. At startup the translational reference model is initialized from the measured state and the last-reset time is initialized to $-T_d$. That initial timestamp is a sentinel. The reset count starts at zero. [Reset guard and map][rule] · [Initialization and reset in the flight stack][reset] · [Supplied gains][gains]
+The supplied values are $`\delta=0.30`$ m, $`T_d=1.0`$ s, and $`\rho=0.5`$. Position alone triggers the jump. The jump halves the full six-component model-following error at that instant. The physical state, the commanded path, and the learned adaptive gains are retained. The rotational reference model continues its usual update. At startup the translational reference model is initialized from the measured state and the last-reset time is initialized to $`-T_d`$. That initial timestamp is a sentinel. The reset count starts at zero. [Reset guard and map][rule] · [Initialization and reset in the flight stack][reset] · [Supplied gains][gains]
 
 ## 2. Run the off/on pair
 
@@ -60,10 +60,10 @@ Identify events from the controller’s own diagnostics. Verify that the disable
 | `Hybrid Reset Triggered [-]` | A value of 1 marks the controller call on which the jump took place. Use its `Controller Time [s]` as the event time. |
 | `Number of Hybrid Resets [-]` | Starts at zero and increments once per flagged event. In the off case it should stay zero. |
 | `Time of Last Hybrid Reset [s]` | Updates to the simulation time of each event and holds between events. Read it together with the count to exclude the initialization sentinel. |
-| `Position x [m]`, `Reference Model Position x [m]`, `User Position x [m]`, and corresponding y and z fields | Form $p-p_m$ to inspect model following and $p-r_d$ to measure mission tracking. These errors answer different questions. |
+| `Position x [m]`, `Reference Model Position x [m]`, `User Position x [m]`, and corresponding y and z fields | Form $`p-p_m`$ to inspect model following and $`p-r_d`$ to measure mission tracking. These errors answer different questions. |
 | `Normalized Thrust 1 [-]` through `Normalized Thrust 4 [-]` | Overlay each motor’s command from the off and on runs at matching simulation times. |
 
-In the QUADM implementation, the reset executes **before** the adaptive outer-loop correction and the step’s log write. The reset row already contains the updated model state. Its position error can therefore be below 0.30 m even though the guard fired. With the supplied nonzero $\rho$, the post-reset error divided by $\rho$ reconstructs the same-instant pre-reset error up to log precision. The previous row belongs to an earlier controller call. The physical tracking error $p-r_d$ need not decrease on the event row. [Guard call][reset] · [Outer-loop error after the jump][error] · [Controller step and logger][run]
+In the QUADM implementation, the reset executes **before** the adaptive outer-loop correction and the step’s log write. The reset row already contains the updated model state. Its position error can therefore be below 0.30 m even though the guard fired. With the supplied nonzero $`\rho`$, the post-reset error divided by $`\rho`$ reconstructs the same-instant pre-reset error up to log precision. The previous row belongs to an earlier controller call. The physical tracking error $`p-r_d`$ need not decrease on the event row. [Guard call][reset] · [Outer-loop error after the jump][error] · [Controller step and logger][run]
 
 ### Check event timing against the complete record
 
@@ -75,11 +75,11 @@ read -r -p "Verified steps per run " steps
 python3 "$LAB/score_quadm.py" reset --steps "$steps" SIL-off SIL-on
 ```
 
-The initial dwell check alone permits an event at time zero because the [initial last-event time](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp#L314-L316) is minus one dwell interval. For a direct check capture $x$, $x_m^-$, $x_m^+$, the previous event time and both copies of the integration state immediately around [the jump](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp#L451-L485). Check the pre-jump position norm, elapsed time, all six residuals $x-x_m^+-\rho(x-x_m^-)$ and the six entries written back. Compare everything outside that six-element block across the jump. The routine retains the learned matrices. Normal integration later in the call can change them.
+The initial dwell check alone permits an event at time zero because the [initial last-event time](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp#L314-L316) is minus one dwell interval. For a direct check capture $x$, $`x_m^-`$, $`x_m^+`$, the previous event time and both copies of the integration state immediately around [the jump](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp#L451-L485). Check the pre-jump position norm, elapsed time, all six residuals $`x-x_m^+-\rho(x-x_m^-)`$ and the six entries written back. Compare everything outside that six-element block across the jump. The routine retains the learned matrices. Normal integration later in the call can change them.
 
 ### QUADM replay with a prescribed position offset
 
-A repeatable test added 0.45 m to the measured x coordinate for $2.251\le t<2.451$ s, leaving the measured velocity unchanged. Both cases received the same disturbance and a later smooth excursion. This is a synthetic measurement test. The unmodified bean mission need not trigger an event.
+A repeatable test added 0.45 m to the measured x coordinate for $`2.251\le t<2.451`$ s, leaving the measured velocity unchanged. Both cases received the same disturbance and a later smooth excursion. This is a synthetic measurement test. The unmodified bean mission need not trigger an event.
 
 | Period | Calls | Outer solves | Inner solves | Off events | On event times (s) |
 |---|---:|---:|---:|---:|---|
@@ -88,7 +88,7 @@ A repeatable test added 0.45 m to the measured x coordinate for $2.251\le t<2.45
 
 The first event moved to the first available sample at the coarser period. The outer and inner solve flags indicate whether the solver ran on this call. They give no independent certificate of convergence. The standard 130-field record cannot by itself establish persistence of the learned matrices.
 
-At 2.251 s, a diagnostic build measured a position-error norm of **0.394031 m immediately before** and **0.197016 m immediately after** the jump. The second value alone would miss the 0.30 m trigger. Across the four observed jumps the six-state identity held to $10^{-12}$ in a numerical check. Every stored integrator entry outside the six-element reference block was unchanged at the write. The direct outputs of the diagnostic and original builds matched sample by sample.
+At 2.251 s, a diagnostic build measured a position-error norm of **0.394031 m immediately before** and **0.197016 m immediately after** the jump. The second value alone would miss the 0.30 m trigger. Across the four observed jumps the six-state identity held to $`10^{-12}`$ in a numerical check. Every stored integrator entry outside the six-element reference block was unchanged at the write. The direct outputs of the diagnostic and original builds matched sample by sample.
 
 ![Same-instant position error falls from 0.394 to 0.197 m at the first reset](images/quadm-reset-replay.png)
 

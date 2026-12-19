@@ -40,7 +40,7 @@ flowchart TD
     V --> S
 ```
 
-For a level hover, the nominal collective thrust is $mg$ and the ideal moment is zero. With a symmetric four-motor mixer, each motor receives a force request of $mg/4$. The number that leaves the flight stack is a **normalized motor command**. The [actuator reference](Actuator-Command-and-PX4-Interface-Reference) follows the conversion and explains where simulated loss of effectiveness enters.
+For a level hover, the nominal collective thrust is $mg$ and the ideal moment is zero. With a symmetric four-motor mixer, each motor receives a force request of $`mg/4`$. The number that leaves the flight stack is a **normalized motor command**. The [actuator reference](Actuator-Command-and-PX4-Interface-Reference) follows the conversion and explains where simulated loss of effectiveness enters.
 
 ## Loops by aircraft
 

@@ -24,16 +24,16 @@ Start at the [build selection](https://github.com/andrealaffly/ACSL-flightstack-
 
 ## Read the effective matrix
 
-For a block read by [`jsonToScaledMatrix`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/utils/flightstack_helpers/helper_functions.hpp#L249-L267), write $s$ for `scaling_coef` and $M$ for `matrix`. The gain is $K=sM$. The factor multiplies **every entry**, including any off-diagonal coupling. A change to one axis therefore belongs in the corresponding matrix entry. If $s\ne0$, a desired effective entry $k$ requires a stored entry $k/s$. If $s=0$, first determine why the block is disabled.
+For a block read by [`jsonToScaledMatrix`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/utils/flightstack_helpers/helper_functions.hpp#L249-L267), write $s$ for `scaling_coef` and $M$ for `matrix`. The gain is $`K=sM`$. The factor multiplies **every entry**, including any off-diagonal coupling. A change to one axis therefore belongs in the corresponding matrix entry. If $`s\ne0`$, a desired effective entry $k$ requires a stored entry $`k/s`$. If $`s=0`$, first determine why the block is disabled.
 
-| Ordinary geometric MRAC | Stored diagonal | Scale | Effective diagonal in s$^{-2}$ |
+| Ordinary geometric MRAC | Stored diagonal | Scale | Effective diagonal in $`\mathrm{s}^{-2}`$ |
 |---|---|---:|---|
 | [QUADM file](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/control_algorithms/quadm/MRAC_GEOMETRIC/gains_MRAC_GEOMETRIC.json#L27-L34) · [reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L62-L96) | 18.5, 20.5, 34.5 | 1.0 | 18.5, 20.5, 34.5 |
 | [X8 file](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/control_algorithms/x8/MRAC_GEOMETRIC/gains_MRAC_GEOMETRIC.json#L27-L34) · [reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/x8/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_X8.cpp#L51-L82) | 18.5, 20.5, 34.5 | 0.5 | 9.25, 10.25, 17.25 |
 
 ![Effective proportional gains for the x, y and z axes are 18.5, 20.5 and 34.5 on QUADM and 9.25, 10.25 and 17.25 on X8, in inverse seconds squared.](images/architecture/gains.png)
 
-At the same positive $x$ error of $0.10$ m relative to the model, the contribution $-K_{p,xx}e_x$ is $-1.85$ m/s² for QUADM and $-0.925$ m/s² for X8. This calculation isolates **one term**. The aircraft also differ in mass, rotational dynamics, calibration and [motor layout](Aircraft-and-Controller-Coverage#aircraft-geometry-and-motor-order).
+At the same positive $x$ error of $`0.10`$ m relative to the model, the contribution $`-K_{p,xx}e_x`$ is $`-1.85`$ m/s² for QUADM and $`-0.925`$ m/s² for X8. This calculation isolates **one term**. The aircraft also differ in mass, rotational dynamics, calibration and [motor layout](Aircraft-and-Controller-Coverage#aircraft-geometry-and-motor-order).
 
 ### Check two files without changing them
 
@@ -70,7 +70,7 @@ The first line should read `1,1  A=18.5  B=9.25  B-A=-9.25` for the files in the
 
 ## Separate feedback from adaptation
 
-In [QUADM geometric MRAC](Geometric-MRAC#2-baseline-and-adaptive-forces), the proportional term uses $p-p_r$, where $p_r$ is the model position. The model itself follows $p_u$, the user command. If the model already lags the requested turn, first determine which of $p-p_r$ and $p_r-p_u$ accounts for the path error. The [worked example](Why-a-Research-Flight-Stack#follow-one-turn) shows how to recover both terms.
+In [QUADM geometric MRAC](Geometric-MRAC#2-baseline-and-adaptive-forces), the proportional term uses $`p-p_r`$, where $`p_r`$ is the model position. The model itself follows $`p_u`$, the user command. If the model already lags the requested turn, first determine which of $`p-p_r`$ and $`p_r-p_u`$ accounts for the path error. The [worked example](Why-a-Research-Flight-Stack#follow-one-turn) shows how to recover both terms.
 
 > **Theory.** [*Robust Adaptive Systems*](https://link.springer.com/book/9783032503237), Chapter 4, §§4.3–4.6. Modulation, a dead zone and projection influence different parts of the adaptive update. Use the error signal and the active bounds when interpreting an estimate history.
 >
@@ -78,7 +78,7 @@ In [QUADM geometric MRAC](Geometric-MRAC#2-baseline-and-adaptive-forces), the pr
 
 | Parameter in the QUADM example | What to inspect before changing it |
 |---|---|
-| `Gamma_x_translational` | This is a 6 × 6 update gain. Its first effective entry is $0.5\times0.05=0.025$. Check the regressor, error and integration interval when comparing estimates. |
+| `Gamma_x_translational` | This is a 6 × 6 update gain. Its first effective entry is $`0.5\times0.05=0.025`$. Check the regressor, error and integration interval when comparing estimates. |
 | `sigma_x_translational` | Trace the modulation term in the [adaptive law](Classical-and-Robust-MRAC) and compare the estimate history with the adaptive force. |
 | `dead_zone_delta_translational` and `dead_zone_e0_translational` | Inspect the scalar that gates the update. A small position error alone does not determine that scalar. |
 | `projection_x_max_x_translational` and `projection_epsilon_x_translational` | Check the bound, transition region, estimate initialization and direction of the proposed update. A projection indicator and a motor limit describe different events. |
@@ -87,12 +87,12 @@ Follow the [robustification settings](https://github.com/andrealaffly/ACSL-fligh
 
 ## Predict one change and test it
 
-For QUADM, let A use $K_{p,xx}=18.50$ s$^{-2}$ and B use $20.35$ s$^{-2}$. This 10% perturbation is a **simulation exercise**. For the same $e_x=+0.10$ m and [configured mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp) of 1.28941154 kg, holding every other input and internal state fixed gives
+For QUADM, let A use $`K_{p,xx}=18.50`$ $`\mathrm{s}^{-2}`$ and B use $`20.35`$ $`\mathrm{s}^{-2}`$. This 10% perturbation is a **simulation exercise**. For the same $`e_x=+0.10`$ m and [configured mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp) of 1.28941154 kg, holding every other input and internal state fixed gives
 
-$$
+```math
 \Delta a_x=-(20.35-18.50)(0.10)=-0.185\ \mathrm{m/s^2},
 \qquad \Delta \mu_{0,x}=m\,\Delta a_x\simeq-0.239\ \mathrm{N}.
-$$
+```
 
 This predicts the immediate difference in the baseline force. Once the aircraft move, both the tracking errors and adaptive corrections can differ. To interpret a later difference, compare the saved states and the other force terms at that time.
 

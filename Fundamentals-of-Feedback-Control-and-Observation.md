@@ -24,15 +24,15 @@ This guide connects three questions. **What does the control law try to achieve?
 
 ![Along one position axis, a 0.02 m lag behind the reference model and a 0.15 m model lag add to a 0.17 m lag behind the user command.](images/architecture/targets.png)
 
-Let $p_u$, $p_r$ and $p$ be the user position, reference-model position and supplied vehicle position at one instant, in the same frame and in meters. Insert and subtract $p_r$ to obtain
+Let $`p_u`$, $`p_r`$ and $p$ be the user position, reference-model position and supplied vehicle position at one instant, in the same frame and in meters. Insert and subtract $`p_r`$ to obtain
 
-$$
+```math
 \underbrace{p-p_u}_{\text{task error}}
 =\underbrace{p-p_r}_{\text{model-following error}}
 +\underbrace{p_r-p_u}_{\text{model response relative to the command}}.
-$$
+```
 
-**A single coordinate.** Suppose the path calls for $1.00$ m, the model calls for $0.85$ m and the supplied position is $0.83$ m. The model-following error is $-0.02$ m. The model itself trails the command by $0.15$ m. The aircraft therefore trails the user target by $0.17$ m. This decomposition tells you to inspect the reference response before changing an adaptation gain.
+**A single coordinate.** Suppose the path calls for $`1.00`$ m, the model calls for $`0.85`$ m and the supplied position is $`0.83`$ m. The model-following error is $`-0.02`$ m. The model itself trails the command by $`0.15`$ m. The aircraft therefore trails the user target by $`0.17`$ m. This decomposition tells you to inspect the reference response before changing an adaptation gain.
 
 With ordinary [QUADM geometric MRAC](Geometric-MRAC), use the [logged error and model offset](Outer-Loop-Position-Control#inspect-one-controller-update) to check this sum. Use [task error](Measuring-Tracking-Performance-in-SIL-HIL-and-Flight) to compare controllers when only one has an internal reference model. For the [two-layer design](Two-Layer-MRAC), a further transient model changes the signal used for adaptation.
 
@@ -49,12 +49,12 @@ With ordinary [QUADM geometric MRAC](Geometric-MRAC), use the [logged error and 
 
 | Symbol | Meaning in these guides | Check when reading a log |
 |---|---|---|
-| $I,B,B_d$ | Working inertial, current body and desired body frames | Identify the origin and heading convention. The vertical axis in $I$ points down. |
-| $v_A=R_{A\leftarrow B}v_B$ | One vector expressed in two bases | Read the arrow from the input frame to the output frame. The inverse is the transpose. |
-| $\mu,T,\tau$ | Inertial propulsive force in N, collective thrust in N and body moment in N·m | The first quantity is a vector. The second is a scalar. The last acts about the body axes. |
-| $\omega_d,\omega_r,\omega$ | Desired, reference-model and measured angular velocities, in rad/s | Express all three in the same axes before subtracting them. Euler angle rates have a separate meaning. |
-| $f_i$ | Requested force of rotor $i$ in N | Distinguish raw force, limited force and normalized command. The C++ vector `u` at a mixer contains collective thrust and three moments. |
-| $k,j$ | Controller update and prediction index | In $R_{I\leftarrow B}(j\mid k)$ the arrow changes coordinates. The argument identifies the prediction made at update $k$. |
+| $`I,B,B_d`$ | Working inertial, current body and desired body frames | Identify the origin and heading convention. The vertical axis in $I$ points down. |
+| $`v_A=R_{A\leftarrow B}v_B`$ | One vector expressed in two bases | Read the arrow from the input frame to the output frame. The inverse is the transpose. |
+| $`\mu,T,\tau`$ | Inertial propulsive force in N, collective thrust in N and body moment in N·m | The first quantity is a vector. The second is a scalar. The last acts about the body axes. |
+| $`\omega_d,\omega_r,\omega`$ | Desired, reference-model and measured angular velocities, in rad/s | Express all three in the same axes before subtracting them. Euler angle rates have a separate meaning. |
+| $`f_i`$ | Requested force of rotor $i$ in N | Distinguish raw force, limited force and normalized command. The C++ vector `u` at a mixer contains collective thrust and three moments. |
+| $`k,j`$ | Controller update and prediction index | In $`R_{I\leftarrow B}(j\mid k)`$ the arrow changes coordinates. The argument identifies the prediction made at update $k$. |
 
 [Frame transformations and timestamps](Coordinate-Frames-Units-and-Timing) · [Actuator interface](Actuator-Command-and-PX4-Interface-Reference) · [Lockstep exchange](SIL-and-HIL-Lockstep-Reference)
 
@@ -64,11 +64,11 @@ In the [QUADM geometric implementation](https://github.com/andrealaffly/ACSL-fli
 
 | Quantity | QUADM identifier | Interpretation |
 |---|---|---|
-| $R_{I\leftarrow B}$ | `Rji` | Current body axes expressed in the working inertial frame. |
-| $R_{I\leftarrow B_d}$ | `R_d` | Desired body axes expressed in the same frame. |
-| $\omega_d^{B_d}$ | `omega_d_in_K` | Desired angular rate in desired body coordinates. |
-| $\omega_d$ | `omega_d` | The same desired rate expressed in current body coordinates. [Backstepping](Geometric-Adaptive-Backstepping) denotes this transported vector by $w$. |
-| $\omega_r$ | `omega_ref` | State of the angular-rate reference model. |
+| $`R_{I\leftarrow B}`$ | `Rji` | Current body axes expressed in the working inertial frame. |
+| $`R_{I\leftarrow B_d}`$ | `R_d` | Desired body axes expressed in the same frame. |
+| $`\omega_d^{B_d}`$ | `omega_d_in_K` | Desired angular rate in desired body coordinates. |
+| $`\omega_d`$ | `omega_d` | The same desired rate expressed in current body coordinates. [Backstepping](Geometric-Adaptive-Backstepping) denotes this transported vector by $w$. |
+| $`\omega_r`$ | `omega_ref` | State of the angular-rate reference model. |
 
 For the calculation, see the [desired basis](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L503-L527), [rate transport](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L559-L578) and [attitude error](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L590-L609).
 

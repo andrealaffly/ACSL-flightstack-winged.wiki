@@ -87,15 +87,15 @@ The [mission reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blo
 
 The reader requires `start_time > arm_time`. With both vision sources disabled it issues a warning and counts down before returning the parameters. This startup delay precedes creation of the flight timer. In flight the [sensor combination](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_bridge/flight_bridge.cpp) controls both the input nodes and, through the [odometry reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/read_pix/read_pix.cpp#L54-L73), whether the initial heading is removed.
 
-Let $t_s$ denote `start_time`, $T$ the final local waypoint time and $T_h$ the hover duration. [The reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L82-L96) calculates
+Let $`t_s`$ denote `start_time`, $T$ the final local waypoint time and $`T_h`$ the hover duration. [The reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L82-L96) calculates
 
-$$
+```math
 t_{\mathrm{land}}=t_s+T+T_h,\qquad
 t_{\mathrm{touch}}=t_{\mathrm{land}}+4,\qquad
 t_{\mathrm{end}}=t_{\mathrm{touch}}+2 .
-$$
+```
 
-The [takeoff file](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/takeoff_1meter.json) gives $T=4$ s. The resulting thresholds are 14 s for hover, 24 s for landing, 28 s for the end of the landing polynomial and 30 s for the transition toward disarming. The [two constants](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/flight_params/flight_params.hpp#L63-L68) are in seconds. These are scheduled events. They do not measure touchdown or certify disarm. See [the flight states](Flight-Stack-Architecture-and-Execution-Flow#5-normal-flight-timer-and-mission-state-machine).
+The [takeoff file](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/takeoff_1meter.json) gives $`T=4`$ s. The resulting thresholds are 14 s for hover, 24 s for landing, 28 s for the end of the landing polynomial and 30 s for the transition toward disarming. The [two constants](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/flight_params/flight_params.hpp#L63-L68) are in seconds. These are scheduled events. They do not measure touchdown or certify disarm. See [the flight states](Flight-Stack-Architecture-and-Execution-Flow#5-normal-flight-timer-and-mission-state-machine).
 
 ### Motor effectiveness
 
@@ -114,7 +114,7 @@ With these values enabled, the [scaling helper](https://github.com/andrealaffly/
 
 [`readTrajectoryConfig`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L188-L217) loads `waypoint_times` and `piecewise_polynomial_coefficients`. Each segment has three rows, in x, y, z order. The [flight evaluator](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.cpp#L63-L147) uses descending powers of the time measured from that segment's start. The separate `waypoints` field present in the files can be useful for inspecting them. Editing only that field leaves the coefficients unchanged.
 
-All 36 supplied files have eight coefficients per row. The local landing polynomial starts at $z=-1$ m. Check the endpoint before combining a trajectory with that landing. For example, [`landing_1meter.json`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/landing_1meter.json) already ends near zero. The [frames and timing guide](Coordinate-Frames-Units-and-Timing) illustrates the consequence of appending another landing.
+All 36 supplied files have eight coefficients per row. The local landing polynomial starts at $`z=-1`$ m. Check the endpoint before combining a trajectory with that landing. For example, [`landing_1meter.json`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/landing_1meter.json) already ends near zero. The [frames and timing guide](Coordinate-Frames-Units-and-Timing) illustrates the consequence of appending another landing.
 
 In lockstep, choose the trajectory on the [mission configuration page](https://github.com/andrealaffly/acsl-chrono-simulator/wiki/Configuring-Missions-and-Running-Batches). The simulation client sends both its cache for future-time queries and the current reference with each step. Compare the actual sample arrays when matching a simulation run to a flight.
 
@@ -172,7 +172,7 @@ The [NMPC gain file](https://github.com/andrealaffly/ACSL-flightstack-winged/blo
 
 | Group | Meaning |
 |---|---|
-| `HORIZON` | `dt_mpc = 0.03` s, up to 2 iterations, 6 line-search steps and regularization $10^{-6}$. Thirty compiled intervals span 0.9 s. |
+| `HORIZON` | `dt_mpc = 0.03` s, up to 2 iterations, 6 line-search steps and regularization $`10^{-6}`$. Thirty compiled intervals span 0.9 s. |
 | `COST` | `Q_diagonal` and `Qf_diagonal` are 1 × 12 rows for position, velocity, attitude error and body-rate error. `R_diagonal` is a 1 × 4 row for motor forces. |
 | `DISTURBANCE` | `KI_translational` acts on integrated position error. `d_hat_max` is a 1 × 3 row with component limits of 3 m/s². |
 

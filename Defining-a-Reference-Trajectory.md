@@ -27,23 +27,23 @@ For QRBP, specify whether the reference describes hover or forward flight and id
 >
 > [Chapter 3 lecture slides (PDF)](https://adaptiveexamples.com/downloads/slides/ch03/Lecture03_Slides.pdf) · [MATLAB examples](https://adaptiveexamples.com/#ch03) including [rigid-body tracking](https://adaptiveexamples.com/#ch03/rigid_body)
 
-For a piecewise polynomial with $n$ segments, specify $n+1$ increasing `waypoint_times` beginning at zero. The flight-stack [coefficient reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L187-L216) expects three rows per segment in `piecewise_polynomial_coefficients`, in x, y, z order. Each row uses descending powers of local time $\tau=t-T_i$ within its interval. Editing the `waypoints` array alone leaves the evaluated command unchanged.
+For a piecewise polynomial with $n$ segments, specify $`n+1`$ increasing `waypoint_times` beginning at zero. The flight-stack [coefficient reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L187-L216) expects three rows per segment in `piecewise_polynomial_coefficients`, in x, y, z order. Each row uses descending powers of local time $`\tau=t-T_i`$ within its interval. Editing the `waypoints` array alone leaves the evaluated command unchanged.
 
-For each coordinate, evaluate $p_i(\tau)=\sum_{k=0}^{d}a_{ik}\tau^k$ and its required derivatives. At a shared knot compare the end of segment $i$ with the start of segment $i+1$. Check continuity of position, velocity and acceleration and examine jerk when the controller uses it. Inspect the [segment boundary convention](Trajectory-and-Reference-Generation#2-evaluate-one-polynomial-segment), the last sampled height and the transition to hover or descent.
+For each coordinate, evaluate $`p_i(\tau)=\sum_{k=0}^{d}a_{ik}\tau^k`$ and its required derivatives. At a shared knot compare the end of segment $i$ with the start of segment $`i+1`$. Check continuity of position, velocity and acceleration and examine jerk when the controller uses it. Inspect the [segment boundary convention](Trajectory-and-Reference-Generation#2-evaluate-one-polynomial-segment), the last sampled height and the transition to hover or descent.
 
-**A quick check on any axis.** A segment described by $p(\tau)=2\tau^2$ reaches 2 m in 1 s from rest. The same segment over 2 s needs $p_{\mathrm{slow}}(\tau)=0.5\tau^2$. At the endpoint the speed falls from 4 to 2 m/s and acceleration from 4 to 1 m/s². This single-axis calculation checks time scaling. A complete maneuver also needs compatible endpoint velocities and accelerations.
+**A quick check on any axis.** A segment described by $`p(\tau)=2\tau^2`$ reaches 2 m in 1 s from rest. The same segment over 2 s needs $`p_{\mathrm{slow}}(\tau)=0.5\tau^2`$. At the endpoint the speed falls from 4 to 2 m/s and acceleration from 4 to 1 m/s². This single-axis calculation checks time scaling. A complete maneuver also needs compatible endpoint velocities and accelerations.
 
 ## Change the duration without changing the path
 
-To traverse the same geometric path in a different time, choose a scale factor $s>0$. Multiply each waypoint time by $s$ and divide the coefficient of degree $k$ by $s^k$. An eight-entry row starts at power seven and ends at power zero. For $s=2$ the constant stays fixed, the linear coefficient halves and the seventh-order coefficient divides by 128. Changing only the times evaluates the old polynomials beyond their design intervals.
+To traverse the same geometric path in a different time, choose a scale factor $`s>0`$. Multiply each waypoint time by $s$ and divide the coefficient of degree $k$ by $`s^k`$. An eight-entry row starts at power seven and ends at power zero. For $`s=2`$ the constant stays fixed, the linear coefficient halves and the seventh-order coefficient divides by 128. Changing only the times evaluates the old polynomials beyond their design intervals.
 
-$$
+```math
 r_{\mathrm{slow}}(st)=r_{\mathrm{fast}}(t),\qquad
 v_{\mathrm{slow}}(st)=s^{-1}v_{\mathrm{fast}}(t),\qquad
 a_{\mathrm{slow}}(st)=s^{-2}a_{\mathrm{fast}}(t).
-$$
+```
 
-The same scaling applies to each axis. Jerk scales by $1/s^3$. Recheck the sampled peak demands, heading convention, available thrust and end conditions after every change.
+The same scaling applies to each axis. Jerk scales by $`1/s^3`$. Recheck the sampled peak demands, heading convention, available thrust and end conditions after every change.
 
 ## Worked example with QUADM
 
@@ -74,12 +74,12 @@ These configuration names belong to the example mission revision. See [mission c
 
 ### 3. Compare corresponding samples
 
-Evaluate the two files at the same fraction $u=t/T$ of the maneuver, where $T$ is the traversal time and $t$ is elapsed maneuver time. The fifth waypoint is a convenient check because both horizontal velocity components are nonzero.
+Evaluate the two files at the same fraction $`u=t/T`$ of the maneuver, where $T$ is the traversal time and $t$ is elapsed maneuver time. The fifth waypoint is a convenient check because both horizontal velocity components are nonzero.
 
 | Calculated quantity | Slow | Fast |
 |---|---:|---:|
 | Traversal time | 14.4 s | 7.2 s |
-| Elapsed time at $(2.5,0,-1)$ m | 6.4 s | 3.2 s |
+| Elapsed time at $`(2.5,0,-1)`$ m | 6.4 s | 3.2 s |
 | North velocity there | +0.269 m/s | +0.537 m/s |
 | East velocity there | −0.492 m/s | −0.984 m/s |
 | Tangent yaw there | −1.071 rad | −1.071 rad |
@@ -103,7 +103,7 @@ The introductory simulation preset uses a 1 ms physics step. The supplied flight
 
 For QUADM `mrac_geometric`, inspect [fields 18–26](Logging-and-Data-Reference) for user position, velocity and acceleration. Reconstruct the tangent with `atan2(vy, vx)` at the waypoint. Plot both commanded paths against $u$ and verify that velocities and accelerations scale as predicted. A difference here means the two runs did not receive the intended pair.
 
-For a new path, check position, velocity and acceleration at internal knots, then check the final sampled height against the [landing profile](Trajectory-and-Reference-Generation#3-follow-the-onboard-clock). The bean curves end at $z=-1$ m. For a predictive controller also examine the samples as its horizon first enters landing.
+For a new path, check position, velocity and acceleration at internal knots, then check the final sampled height against the [landing profile](Trajectory-and-Reference-Generation#3-follow-the-onboard-clock). The bean curves end at $`z=-1`$ m. For a predictive controller also examine the samples as its horizon first enters landing.
 
 Preserve the trajectory used by the running process with [each trial](Preserving-a-Flight-Stack-Experiment#one-record-per-trial). To reuse the path in native MIL, check the [two missions and their sampling](Measuring-Tracking-Performance-in-SIL-HIL-and-Flight#when-can-two-runs-be-compared) before comparing scores.
 

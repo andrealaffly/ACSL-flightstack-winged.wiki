@@ -45,17 +45,20 @@ The constructor checks that the mass is numeric, positive and finite with a fini
 
 ### Where does the mass enter?
 
-Write $\hat m$ for assumed mass, $e_3$ for the positive down direction and $a_b$ for the baseline acceleration before gravity compensation. The [stock outer loop](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp) uses the [platform mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp). Patch 02 changes the baseline and the reference-model input consistently.
+Write $`\hat m`$ for assumed mass, $`e_3`$ for the positive down direction and $`a_b`$ for the baseline acceleration before gravity compensation. The [stock outer loop](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp) uses the [platform mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp). Patch 02 changes the baseline and the reference-model input consistently.
 
-$$
+```math
 \mu_b=\hat m(a_b-g e_3),\qquad
-B_m=\begin{bmatrix}0_{3\times3}\\ I_3/\hat m\end{bmatrix},\qquad
+B_m=\begin{bmatrix}
+0_{3\times3}\\
+I_3/\hat m
+\end{bmatrix},\qquad
 r_m=\hat m\,a_m .
-$$
+```
 
-Here $a_m$ collects the terms inside the reference command. In $B_m r_m$ the two mass factors cancel. In the baseline force they remain. For the same instantaneous states and reference, a 20% reduction in $\hat m$ scales that baseline by 0.8. Once the simulated states diverge, the force ratio need no longer stay at 0.8.
+Here $`a_m`$ collects the terms inside the reference command. In $`B_m r_m`$ the two mass factors cancel. In the baseline force they remain. For the same instantaneous states and reference, a 20% reduction in $`\hat m`$ scales that baseline by 0.8. Once the simulated states diverge, the force ratio need no longer stay at 0.8.
 
-With the switch off, the controller freezes all three outer parameter derivatives, clears the adaptive force and associated diagnostics, sets $\mu_I=\mu_b$ and returns from the **outer force calculation**. The reference model, integral feedback, attitude commands, filters, rotational adaptation and allocation still run. This is a fixed translational law with an adaptive inner loop.
+With the switch off, the controller freezes all three outer parameter derivatives, clears the adaptive force and associated diagnostics, sets $`\mu_I=\mu_b`$ and returns from the **outer force calculation**. The reference model, integral feedback, attitude commands, filters, rotational adaptation and allocation still run. This is a fixed translational law with an adaptive inner loop.
 
 ## 2. Run the matched cases on one host
 
@@ -86,12 +89,12 @@ python3 "$LAB/score_quadm.py" mass --steps "$steps" --plot mass.png \
 
 Let $J$ be the RMS Euclidean position error over the moving path from 0 through 7.2 s. Compute the extra error due to the low assumed mass with and without adaptation.
 
-$$
+```math
 D_{\mathrm{off}}=J_{\mathrm{low,off}}-J_{\mathrm{nominal,off}},\qquad
 D_{\mathrm{on}}=J_{\mathrm{low,on}}-J_{\mathrm{nominal,on}}.
-$$
+```
 
-A negative $D_{\mathrm{on}}-D_{\mathrm{off}}$ means the penalty is smaller with adaptation for these trials. Also report the four individual $J$ values. Inspect the peak error and motor limits. For positive-up height error use $z_d-z$ in NED. A negative mean during $8.2\le t<9.2$ s means the vehicle was below the commanded height during late hover. Keep landing out of that average.
+A negative $`D_{\mathrm{on}}-D_{\mathrm{off}}`$ means the penalty is smaller with adaptation for these trials. Also report the four individual $J$ values. Inspect the peak error and motor limits. For positive-up height error use $`z_d-z`$ in NED. A negative mean during $`8.2\le t<9.2`$ s means the vehicle was below the commanded height during late hover. Keep landing out of that average.
 
 Check `mu_adaptive`, the outer estimates and the difference between `mu_I` and `mu_baseline`. In the off cases with zero initialization, the adaptive force, outer estimates and force difference should all remain zero. An enabled adaptive law can still remain inactive inside its dead zone. Establish whether it acted before interpreting similar curves.
 

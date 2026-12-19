@@ -10,9 +10,9 @@ Use the [aircraft and controller table](Aircraft-and-Controller-Coverage) to ide
 
 | Stage | Quantity | Where to look |
 |---|---|---|
-| Control | Collective thrust $T$ in N and body moments $\tau_x,\tau_y,\tau_z$ in N·m, or a vector of individual motor forces | [QUADM PID](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp) and [standalone NMPC](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD.cpp) |
-| Allocation and limits | Requested motor force $f_i$ and bounded force $\bar f_i$ in N | Selected controller and platform header |
-| Normalization | Dimensionless $u_i=P(\bar f_i)$ | [QUADM coefficients](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L175-L187) and controller getters |
+| Control | Collective thrust $T$ in N and body moments $`\tau_x,\tau_y,\tau_z`$ in N·m, or a vector of individual motor forces | [QUADM PID](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp) and [standalone NMPC](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD.cpp) |
+| Allocation and limits | Requested motor force $`f_i`$ and bounded force $`\bar f_i`$ in N | Selected controller and platform header |
+| Normalization | Dimensionless $`u_i=P(\bar f_i)`$ | [QUADM coefficients](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L175-L187) and controller getters |
 | Flight | Heartbeat, vehicle command and motor topics | [PX4 publication functions](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/control.cpp#L100-L182) |
 | SIL or HIL | Sequence number, success flag and an eight-element array | [Step response](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_lockstep_interfaces/srv/Step.srv) and [service implementation](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/lockstep/lockstep_node.cpp#L280-L307) |
 
@@ -28,12 +28,12 @@ Here $i$ is a **logical motor number starting at 1**. Before comparing records, 
 
 In the forward–right–down body convention, a positive collective magnitude produces thrust along the negative body $z$ axis in the multirotor model. For an implementation that forms a wrench, the platform matrices give
 
-$$
+```math
 f_i=\frac{1}{n}\left(T+s_{ix}\frac{\tau_x}{L_y}
 +s_{iy}\frac{\tau_y}{L_x}+s_{iz}\frac{\tau_z}{c_T}\right).
-$$
+```
 
-Here $n$ is the motor count, $L_x$ and $L_y$ are the two arm dimensions in metres and $c_T$ is `CT_MOTOR`. Each triplet below gives the signs in **roll, pitch, yaw** order.
+Here $n$ is the motor count, $`L_x`$ and $`L_y`$ are the two arm dimensions in metres and $`c_T`$ is `CT_MOTOR`. Each triplet below gives the signs in **roll, pitch, yaw** order.
 
 | Matrix row / motor | [QRBP](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp#L289-L315) and [QUADM](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L199-L225) | [X8](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/x8/x8.hpp#L192-L236) |
 |---|---|---|
@@ -46,13 +46,13 @@ Here $n$ is the motor count, $L_x$ and $L_y$ are the two arm dimensions in metre
 | 7 | — | `− − +` |
 | 8 | — | `+ − −` |
 
-A simple check is to hold $T$ fixed and increase only $\tau_x$. QUADM rows 2 and 3 increase by the same amount that rows 1 and 4 decrease, until a limit binds. A yaw-only perturbation separates rows 1 and 2 from 3 and 4. Check each column independently because a collective-only test gives no information about permutations.
+A simple check is to hold $T$ fixed and increase only $`\tau_x`$. QUADM rows 2 and 3 increase by the same amount that rows 1 and 4 decrease, until a limit binds. A yaw-only perturbation separates rows 1 and 2 from 3 and 4. Check each column independently because a collective-only test gives no information about permutations.
 
 [Standalone NMPC](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD.cpp#L497-L527) uses individual forces from the first optimized input and recovers the wrench through the inverse matrix. It also uses the forward matrix for its reference inputs. Applying the mixer again to the optimizer output would mix forces twice. [Hybrid NMPC](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp#L1488-L1520) forms the final command through the forward mixer. Inspect the final allocation separately from any constraints used in the prediction model.
 
 ## 3. Force limits and command normalization
 
-| Platform | $L_x$ (m) | $L_y$ (m) | $c_T$ | Interval per motor (N) | Command polynomial |
+| Platform | $`L_x`$ (m) | $`L_y`$ (m) | $`c_T`$ | Interval per motor (N) | Command polynomial |
 |---|---:|---:|---:|---:|---|
 | [QRBP](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp) | 0.097509 | 0.110688 | 0.1017 | 0.3 to 18 | [Coefficients](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/qrbp/qrbp.hpp#L269-L281) |
 | [QUADM](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp) | 0.09667602 | 0.11074982 | 0.1017 | 0.3 to 18 | [Coefficients](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L175-L187) |
@@ -60,12 +60,12 @@ A simple check is to hold $T$ fixed and increase only $\tau_x$. QUADM rows 2 and
 
 For the controller path, limit each motor force and evaluate the eight coefficients in descending powers. The polynomial represents a calibration. Dividing by maximum thrust would give a different result.
 
-$$
+```math
 \bar f_i=\min(f_{\max},\max(f_{\min},f_i)),\qquad
 u_i=\sum_{j=0}^{7}a_j\,\bar f_i^{\,7-j}.
-$$
+```
 
-For a level QUADM with zero moments and $T=mg$, the [platform constants](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L60-L77) give $1.28941154(9.81)/4=3.1623$ N per motor. The polynomial gives approximately **0.2717**. At 0.3 N and 18 N it gives approximately 0.0440 and 0.9800. These are calculation checks. The flight node supplies idle and zero commands separately. The publication function itself applies no additional range clamp.
+For a level QUADM with zero moments and $`T=mg`$, the [platform constants](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L60-L77) give $`1.28941154(9.81)/4=3.1623`$ N per motor. The polynomial gives approximately **0.2717**. At 0.3 N and 18 N it gives approximately 0.0440 and 0.9800. These are calculation checks. The flight node supplies idle and zero commands separately. The publication function itself applies no additional range clamp.
 
 ## 4. Normal PX4 message interface
 
@@ -78,7 +78,7 @@ For a level QUADM with zero moments and $T=mg$, the [platform constants](https:/
 
 The [mode constants](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/utils/flightstack_helpers/px4_defines.hpp) and [publisher](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/control.cpp#L100-L182) give `(param1, param2)=(1,6)` for Offboard and `(1,1)` for Manual. Arm and disarm use `param1` equal to 1 and 0 respectively. Source and target system and component identifiers are 1. The message is marked external. This path uses a topic even though a [service definition](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/px4_msgs/srv/VehicleCommand.srv) also exists.
 
-Motor $i$ maps to `control[i-1]`. The node writes indices 0–7, with unused controller slots normally zero for a four-motor aircraft. Indices 8–11 retain the message initialization values. The node sets `reversible_flags=0` and timestamps in microseconds from the ROS clock. It does not fill `timestamp_sample` separately. The message definition describes the range $[-1,1]$ and identifies NaN as a disarmed output. **Publishing zeros and confirming disarm are different events.**
+Motor $i$ maps to `control[i-1]`. The node writes indices 0–7, with unused controller slots normally zero for a four-motor aircraft. Indices 8–11 retain the message initialization values. The node sets `reversible_flags=0` and timestamps in microseconds from the ROS clock. It does not fill `timestamp_sample` separately. The message definition describes the range $`[-1,1]`$ and identifies NaN as a disarmed output. **Publishing zeros and confirming disarm are different events.**
 
 ### Trace a recorded flight callback
 

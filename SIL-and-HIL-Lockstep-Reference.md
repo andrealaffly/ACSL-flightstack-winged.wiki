@@ -58,7 +58,7 @@ A registry entry can change independently of the four service definitions. For e
 
 The [handshake callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/lockstep/lockstep_node.cpp#L82-L135) records the integration step $h$ and expects sequence zero. It rejects a new handshake after a computed step. Rejection schedules an exit. Restart with the corrected build or settings before a new run.
 
-A [trajectory chunk](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/lockstep/lockstep_node.cpp#L143-L218) supplies $m>0$ consecutive samples. Each array contains $3m$ values in sample order. For two position samples, the order is $x_0,y_0,z_0,x_1,y_1,z_1$. The current `Step` supplies a single triple for each of the same eight quantities.
+A [trajectory chunk](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/lockstep/lockstep_node.cpp#L143-L218) supplies $`m>0`$ consecutive samples. Each array contains $3m$ values in sample order. For two position samples, the order is $`x_0,y_0,z_0,x_1,y_1,z_1`$. The current `Step` supplies a single triple for each of the same eight quantities.
 
 | Reference fields | Meaning | Units |
 |---|---|---|
@@ -76,19 +76,19 @@ Begin at index zero. Each subsequent chunk must start at the number already rece
 |---|---|---|
 | $h$ | `Handshake.step_size` | Passed to `controller_.run` for every computed exchange |
 | $t$ | `Step.time` | Used for the current controller update, reference and failure clock |
-| $\Delta$ | First chunk’s `Trajectory.dt` | Spacing for lookups on the uploaded grid |
+| $`\Delta`$ | First chunk’s `Trajectory.dt` | Spacing for lookups on the uploaded grid |
 
 For a request at $t$, the [adapter](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/lockstep_trajectory/lockstep_trajectory.cpp#L55-L73) returns the current `Step` reference when the query time equals $t$ exactly. For another time $q$ it uses the cached index
 
-$$
-i=\min\left(N-1,\max\left(0,\operatorname{lround}(q/\Delta)\right)\right).
-$$
+```math
+i=\min\left(N-1,\max\left(0,\mathrm{lround}(q/\Delta)\right)\right).
+```
 
-The grid starts at time zero. Positive half steps round up. Lookup clamps at either end without interpolation. For $h=0.001$ s, $\Delta=0.020$ s and $t=0$, a current request can return $x=5$ m even if the first two uploaded values are 7 and 9 m. Queries at 0.001 s and 0.011 s then return 7 and 9 m. This deliberately inconsistent example exposes which source supplies each value. For a comparison, check whether both representations describe the intended command at corresponding times. Archive $\Delta$ separately from both $h$ and the [prediction grid](Trajectory-and-Reference-Generation).
+The grid starts at time zero. Positive half steps round up. Lookup clamps at either end without interpolation. For $`h=0.001`$ s, $`\Delta=0.020`$ s and $`t=0`$, a current request can return $`x=5`$ m even if the first two uploaded values are 7 and 9 m. Queries at 0.001 s and 0.011 s then return 7 and 9 m. This deliberately inconsistent example exposes which source supplies each value. For a comparison, check whether both representations describe the intended command at corresponding times. Archive $`\Delta`$ separately from both $h$ and the [prediction grid](Trajectory-and-Reference-Generation).
 
 ## 3. Read one step
 
-The [request](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_lockstep_interfaces/srv/Step.srv#L5-L34) contains position and velocity, a scalar-first quaternion, roll, pitch and yaw, and the body rates $p,q,r$. The [callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/lockstep/lockstep_node.cpp#L223-L310) stores the eight current reference vectors, calls `update` with the state and time, calls `run(h)` and reads getters 1 through 8. It then applies any [motor-loss emulation](Actuator-Command-and-PX4-Interface-Reference#7-motor-failure-emulation) using simulation time and checks all eight values for finiteness. The reply carries dimensionless commands. Record which four or eight slots the plant uses.
+The [request](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_lockstep_interfaces/srv/Step.srv#L5-L34) contains position and velocity, a scalar-first quaternion, roll, pitch and yaw, and the body rates $`p,q,r`$. The [callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/lockstep/lockstep_node.cpp#L223-L310) stores the eight current reference vectors, calls `update` with the state and time, calls `run(h)` and reads getters 1 through 8. It then applies any [motor-loss emulation](Actuator-Command-and-PX4-Interface-Reference#7-motor-failure-emulation) using simulation time and checks all eight values for finiteness. The reply carries dimensionless commands. Record which four or eight slots the plant uses.
 
 | Observation | How to interpret it |
 |---|---|

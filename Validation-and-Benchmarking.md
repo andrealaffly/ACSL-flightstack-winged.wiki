@@ -105,10 +105,10 @@ For comparisons across environments, see the [tracking tutorial](Measuring-Track
 
 For samples in a declared common window, let `e_k = p_k - p_u,k` be user-trajectory position error. Report per-axis errors and, when useful, the vector metric
 
-$$
+```math
 e_{\mathrm{RMS}}=\sqrt{\frac{1}{N}\sum_{k=1}^{N}\|e_k\|_2^2},\qquad
 e_{\max}=\max_k\|e_k\|_2.
-$$
+```
 
 These are equally weighted sample metrics. Use a stated time-weighted calculation for irregular sampling. If resampling, state the interpolation, overlap window, dropped samples, and whether discontinuities were excluded. For an adaptive/reference-model controller, report `p - p_r` separately from `p - p_u`; a model reset can change model-following error without changing the vehicle's user-trajectory error.
 

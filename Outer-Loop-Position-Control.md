@@ -4,27 +4,27 @@
 
 Suppose a UAV is 20 cm ahead of its target and moving at the requested velocity. Which way should it tilt? A fixed-gain position controller will ask for a force that reduces the displacement. An adaptive controller may be tracking a different instantaneous target. To predict its command, first locate the state against which it forms the error.
 
-The outer loop controls **translation**. In the cascaded implementations its output is an inertial force request $\mu$ in newtons. The [attitude generator](Translational-and-Rotational-Control) uses that vector and the requested heading to specify the thrust direction. Collective thrust travels to the mixer, while the desired attitude and its derivatives enter the [inner loop](Inner-Loop-Attitude-Control). [Standalone QUADM NMPC](Nonlinear-Model-Predictive-Control#two-predictive-architectures) instead chooses rotor forces jointly.
+The outer loop controls **translation**. In the cascaded implementations its output is an inertial force request $`\mu`$ in newtons. The [attitude generator](Translational-and-Rotational-Control) uses that vector and the requested heading to specify the thrust direction. Collective thrust travels to the mixer, while the desired attitude and its derivatives enter the [inner loop](Inner-Loop-Attitude-Control). [Standalone QUADM NMPC](Nonlinear-Model-Predictive-Control#two-predictive-architectures) instead chooses rotor forces jointly.
 
 ![Position and velocity errors drive baseline feedback. In geometric MRAC the adaptive correction joins the baseline before force direction and magnitude are computed.](images/architecture/outer.png)
 
 ## From a target to a force
 
-Use the [working inertial frame](Coordinate-Frames-Units-and-Timing) $I$, with $e_3=(0,0,1)^\top$ pointing down. Denote the supplied position and velocity by $p,v$. Write the current tracking target as $p_\star,v_\star,a_\star$. For the QUADM PID and ordinary geometric MRAC examples, a common way to write the baseline **including gravity** is
+Use the [working inertial frame](Coordinate-Frames-Units-and-Timing) $I$, with $`e_3=(0,0,1)^\top`$ pointing down. Denote the supplied position and velocity by $`p,v`$. Write the current tracking target as $`p_\star,v_\star,a_\star`$. For the QUADM PID and ordinary geometric MRAC examples, a common way to write the baseline **including gravity** is
 
-$$
+```math
 \begin{aligned}
 e_p &= p-p_\star,\qquad e_v=v-v_\star,\qquad \dot z_e=e_p,\\
 \mu_0 &= m\big(a_\star-K_pe_p-K_de_v-K_i z_e-g e_3\big).
 \end{aligned}
-$$
+```
 
-The configured mass $m$ multiplies an acceleration. Thus $K_p$ has units of s$^{-2}$, $K_d$ of s$^{-1}$ and $K_i$ of s$^{-3}$. At rest, with zero errors and a zero integral, $\mu_0=-mg e_3$. A positive vertical force in this calculation would point down.
+The configured mass $m$ multiplies an acceleration. Thus $`K_p`$ has units of $`\mathrm{s}^{-2}`$, $`K_d`$ of $`\mathrm{s}^{-1}`$ and $`K_i`$ of $`\mathrm{s}^{-3}`$. At rest, with zero errors and a zero integral, $`\mu_0=-mg e_3`$. A positive vertical force in this calculation would point down.
 
 | QUADM selection | Target used for feedback | Where the final force is formed |
 |---|---|---|
-| [`pid`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp#L233-L243) | User position, velocity and acceleration $p_u,v_u,a_u$. | The variable `mu_tran_baseline` excludes gravity. The next assignment subtracts weight to form `mu_tran_I`, which equals $\mu_0$ above. |
-| [`mrac_geometric`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L378-L402) | Reference-model position, velocity and acceleration $p_r,v_r,\dot v_r$. | Here `mu_tran_baseline` already includes gravity. The [adaptive sum](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L477-L482) gives $\mu=\mu_0+\mu_a$. |
+| [`pid`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp#L233-L243) | User position, velocity and acceleration $`p_u,v_u,a_u`$. | The variable `mu_tran_baseline` excludes gravity. The next assignment subtracts weight to form `mu_tran_I`, which equals $`\mu_0`$ above. |
+| [`mrac_geometric`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L378-L402) | Reference-model position, velocity and acceleration $`p_r,v_r,\dot v_r`$. | Here `mu_tran_baseline` already includes gravity. The [adaptive sum](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L477-L482) gives $`\mu=\mu_0+\mu_a`$. |
 
 This distinction matters when porting a calculation. Subtracting weight again from the second baseline would add an extra upward force of $mg$.
 
@@ -32,30 +32,30 @@ This distinction matters when porting a calculation. Subtracting weight again fr
 >
 > [Chapter 3 lecture slides (PDF)](https://adaptiveexamples.com/downloads/slides/ch03/Lecture03_Slides.pdf) · [MATLAB examples](https://adaptiveexamples.com/#ch03) including [rigid-body tracking](https://adaptiveexamples.com/#ch03/rigid_body)
 
-In [ordinary geometric MRAC](Geometric-MRAC), the user trajectory drives the reference model through a command that includes the integral of $p_r-p_u$. The baseline uses a different integral, that of $p-p_r$. The [adaptive update](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L409-L438) uses the model-following error and the current regressors. The parameter estimates already in memory contribute to $\mu_a$ at this update. A small instantaneous error can coexist with a large learned correction.
+In [ordinary geometric MRAC](Geometric-MRAC), the user trajectory drives the reference model through a command that includes the integral of $`p_r-p_u`$. The baseline uses a different integral, that of $`p-p_r`$. The [adaptive update](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L409-L438) uses the model-following error and the current regressors. The parameter estimates already in memory contribute to $`\mu_a`$ at this update. A small instantaneous error can coexist with a large learned correction.
 
 ## One position error, two controllers
 
-Consider only the first horizontal coordinate. Take $p_u=0$, $p=0.20$ m, zero velocities and zero integral states. The user asks for zero acceleration and zero heading. These are **illustrative inputs to one calculation**, independent of any recorded flight.
+Consider only the first horizontal coordinate. Take $`p_u=0`$, $`p=0.20`$ m, zero velocities and zero integral states. The user asks for zero acceleration and zero heading. These are **illustrative inputs to one calculation**, independent of any recorded flight.
 
-**Fixed-gain example.** The [QUADM PID gains](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/control_algorithms/quadm/PID/gains_PID.json) give $K_{p,xx}=3.5$ s$^{-2}$. The requested acceleration is $-0.70$ m/s². With the [configured mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L60-L76) of 1.28941154 kg and $g=9.81$ m/s²,
+**Fixed-gain example.** The [QUADM PID gains](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/control_algorithms/quadm/PID/gains_PID.json) give $`K_{p,xx}=3.5`$ $`\mathrm{s}^{-2}`$. The requested acceleration is $`-0.70`$ m/s². With the [configured mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp#L60-L76) of 1.28941154 kg and $`g=9.81`$ m/s²,
 
-$$
+```math
 \mu=(-0.9026,0,-12.6491)^\top\ \mathrm{N},\qquad
 T=\lVert\mu\rVert\simeq12.6813\ \mathrm{N}.
-$$
+```
 
-At the requested yaw, [the Euler construction](PID-and-PD-Feedback#2-from-force-to-tilt) gives zero roll and a **positive pitch of about $4.08^\circ$**. A nose-up tilt gives the negative horizontal component needed here. The collective slightly exceeds the hover value because the vertical component must still support the weight.
+At the requested yaw, [the Euler construction](PID-and-PD-Feedback#2-from-force-to-tilt) gives zero roll and a **positive pitch of about $`4.08^\circ`$**. A nose-up tilt gives the negative horizontal component needed here. The collective slightly exceeds the hover value because the vertical component must still support the weight.
 
 ![Side view of the requested thrust vector for a positive position error. The desired nose-up attitude tilts thrust toward negative x while preserving its vertical component.](images/architecture/tilt.png)
 
-**Model-following example.** Keep the same user and vehicle position but suppose $p_r=0.15$ m. The proportional term now sees $0.05$ m. The other $0.15$ m belongs to the model response. Use that controller's [own gains](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/control_algorithms/quadm/MRAC_GEOMETRIC/gains_MRAC_GEOMETRIC.json), $\dot v_r$ and adaptive state to finish the calculation. The ratio of these two position errors does not determine the ratio of the force requests.
+**Model-following example.** Keep the same user and vehicle position but suppose $`p_r=0.15`$ m. The proportional term now sees $`0.05`$ m. The other $`0.15`$ m belongs to the model response. Use that controller's [own gains](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/control_algorithms/quadm/MRAC_GEOMETRIC/gains_MRAC_GEOMETRIC.json), $`\dot v_r`$ and adaptive state to finish the calculation. The ratio of these two position errors does not determine the ratio of the force requests.
 
 ## From force to attitude
 
-For a nonzero request, the ordinary geometric construction sets $T=\lVert\mu\rVert$ and $b_{3d}=-\mu/T$. The desired third body axis points **opposite** thrust. Combine it with the heading direction $c_1=(\cos\psi_u,\sin\psi_u,0)^\top$ to form the [desired rotation](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L503-L527) $R_{I\leftarrow B_d}$. If $b_{3d}$ and $c_1$ are parallel, their cross product cannot define the second axis. Check both norms before interpreting a sudden angular-rate peak. The [Euler implementation](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp#L249-L277) has its own fallback rules.
+For a nonzero request, the ordinary geometric construction sets $`T=\lVert\mu\rVert`$ and $`b_{3d}=-\mu/T`$. The desired third body axis points **opposite** thrust. Combine it with the heading direction $`c_1=(\cos\psi_u,\sin\psi_u,0)^\top`$ to form the [desired rotation](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp#L503-L527) $`R_{I\leftarrow B_d}`$. If $`b_{3d}`$ and $`c_1`$ are parallel, their cross product cannot define the second axis. Check both norms before interpreting a sudden angular-rate peak. The [Euler implementation](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp#L249-L277) has its own fallback rules.
 
-The actual thrust direction depends on $R_{I\leftarrow B}$. A difference between $-T R_{I\leftarrow B}e_3$ and $\mu$ can therefore persist even with the correct collective thrust. Inspect [command derivatives](Command-Filters-and-Reference-Derivatives) and [attitude tracking](Inner-Loop-Attitude-Control) before attributing the discrepancy to position gains.
+The actual thrust direction depends on $`R_{I\leftarrow B}`$. A difference between $`-T R_{I\leftarrow B}e_3`$ and $`\mu`$ can therefore persist even with the correct collective thrust. Inspect [command derivatives](Command-Filters-and-Reference-Derivatives) and [attitude tracking](Inner-Loop-Attitude-Control) before attributing the discrepancy to position gains.
 
 ## Inspect one controller update
 

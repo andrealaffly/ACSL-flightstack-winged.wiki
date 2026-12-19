@@ -21,51 +21,51 @@ Keep three quantities distinct. The user trajectory describes the task. An adapt
 >
 > [Chapter 3 lecture slides (PDF)](https://adaptiveexamples.com/downloads/slides/ch03/Lecture03_Slides.pdf) · [MATLAB examples](https://adaptiveexamples.com/#ch03) including [rigid-body tracking](https://adaptiveexamples.com/#ch03/rigid_body)
 
-The [reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L187-L216) consumes `waypoint_times` and `piecewise_polynomial_coefficients`. For $n$ segments supply $n+1$ finite, strictly increasing times $T_0=0,\ldots,T_n$ and $3n$ coefficient rows. Rows $3i,3i+1,3i+2$ give x, y and z for segment $i$ using zero-based indices. The `waypoints` array helps check the design. Editing it alone leaves the command unchanged.
+The [reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L187-L216) consumes `waypoint_times` and `piecewise_polynomial_coefficients`. For $n$ segments supply $`n+1`$ finite, strictly increasing times $`T_0=0,\ldots,T_n`$ and $3n$ coefficient rows. Rows $`3i,3i+1,3i+2`$ give x, y and z for segment $i$ using zero-based indices. The `waypoints` array helps check the design. Editing it alone leaves the command unchanged.
 
-Let $s=t-t_{\mathrm{start}}$ and $\tau=s-T_i$. For one axis with a row $[a_d,\ldots,a_1,a_0]$,
+Let $`s=t-t_{\mathrm{start}}`$ and $`\tau=s-T_i`$. For one axis with a row $`[a_d,\ldots,a_1,a_0]`$,
 
-$$
+```math
 r_i(\tau)=\sum_{k=0}^d a_k\tau^k,\qquad
 v_i(\tau)=\sum_{k=1}^d k a_k\tau^{k-1},\qquad
 a_i(\tau)=\sum_{k=2}^d k(k-1)a_k\tau^{k-2}.
-$$
+```
 
 The [coefficient setup](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.cpp#L64-L118) also obtains jerk by differentiation. The [polynomial helper](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/utils/flightstack_helpers/helper_functions.hpp#L83-L91) takes descending powers. The [segment search](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.cpp#L128-L144) returns the first matching closed interval, so an interior knot uses the segment on the **left**. An unmatched search falls back to segment zero at local time zero. The phase logic below takes precedence from the final knot onward.
 
-Check the data before a run. For every internal knot compare the left endpoint at $T_{i+1}-T_i$ with the right segment at zero, including velocity and acceleration. Compare both terminal conditions with the following phase. The flight reader does not perform this complete validation.
+Check the data before a run. For every internal knot compare the left endpoint at $`T_{i+1}-T_i`$ with the right segment at zero, including velocity and acceleration. Compare both terminal conditions with the following phase. The flight reader does not perform this complete validation.
 
-**Checked examples.** The [trajectory directory](https://github.com/andrealaffly/ACSL-flightstack-winged/tree/main/src/acsl_flight/params/user_defined_trajectory) contains 36 JSON files with 504 coefficient rows, eight coefficients per row. Evaluating the polynomials in double precision gives maximum internal position, velocity and acceleration gaps below $10^{-10}$ in their respective SI units. The [record tools](https://raw.githubusercontent.com/wiki/andrealaffly/ACSL-flightstack-winged/downloads/ACSL_Flight_Stack_Record_Tools.zip) include `trajectory_inventory.csv` with the file hashes, boundary values and individual residuals. These values describe the mathematical curves. The next section explains why an actual sample may differ.
+**Checked examples.** The [trajectory directory](https://github.com/andrealaffly/ACSL-flightstack-winged/tree/main/src/acsl_flight/params/user_defined_trajectory) contains 36 JSON files with 504 coefficient rows, eight coefficients per row. Evaluating the polynomials in double precision gives maximum internal position, velocity and acceleration gaps below $`10^{-10}`$ in their respective SI units. The [record tools](https://raw.githubusercontent.com/wiki/andrealaffly/ACSL-flightstack-winged/downloads/ACSL_Flight_Stack_Record_Tools.zip) include `trajectory_inventory.csv` with the file hashes, boundary values and individual residuals. These values describe the mathematical curves. The next section explains why an actual sample may differ.
 
 ## 3. Follow the onboard clock
 
-The [mission schedule](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L83-L95) sets landing start to $t_L=t_{\mathrm{start}}+T_n+t_{\mathrm{hover}}$. The [landing and final buffer](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/flight_params/flight_params.hpp#L64-L67) last 4 s and 2 s. The example uses [`takeoff_1meter.json`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/takeoff_1meter.json), the [supplied mission](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/flight_params/flight_main_params.json) and an ideal 10 ms timer aligned to the thresholds.
+The [mission schedule](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_params/flight_params.cpp#L83-L95) sets landing start to $`t_L=t_{\mathrm{start}}+T_n+t_{\mathrm{hover}}`$. The [landing and final buffer](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/flight_params/flight_params.hpp#L64-L67) last 4 s and 2 s. The example uses [`takeoff_1meter.json`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/takeoff_1meter.json), the [supplied mission](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/flight_params/flight_main_params.json) and an ideal 10 ms timer aligned to the thresholds.
 
 | Controller time | Action | Position supplied to the controller |
 |---|---|---|
 | 5.00 s, then 10.00 s | Request mode and arm, then transition from idle to flight | The transition tick at 10.00 s still publishes idle. |
 | 10.01 through 13.99 s | Evaluate the maneuver | Evaluate x, y and z at elapsed time 0.01 through 3.99 s. |
-| $14\le t<24$ s | Hover | Hold the last position with zero velocity and acceleration. The evaluator skips a fresh endpoint evaluation at 14 s. |
-| $24\le t<28$ s | Land | Hold horizontal position. Use the [fixed vertical polynomial](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.hpp#L138-L168) at $t-24$ s, beginning at $z=-1$ m. |
-| $28\le t\le30$ s | Final hold | Retain the last sampled position with zero velocity and acceleration. The 30 s callback still computes before changing state. |
+| $`14\le t<24`$ s | Hover | Hold the last position with zero velocity and acceleration. The evaluator skips a fresh endpoint evaluation at 14 s. |
+| $`24\le t<28`$ s | Land | Hold horizontal position. Use the [fixed vertical polynomial](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.hpp#L138-L168) at $`t-24`$ s, beginning at $`z=-1`$ m. |
+| $`28\le t\le30`$ s | Final hold | Retain the last sampled position with zero velocity and acceleration. The 30 s callback still computes before changing state. |
 
-The [mission callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/control.cpp#L299-L383) advances one state at a time. A late timer changes the sampled times. At 28 s the polynomial’s mathematical endpoint is zero, while a 27.99 s last sample is approximately $-1.36\times10^{-9}$ m. Verify the recorded times even for a simple vertical command.
+The [mission callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/control.cpp#L299-L383) advances one state at a time. A late timer changes the sampled times. At 28 s the polynomial’s mathematical endpoint is zero, while a 27.99 s last sample is approximately $`-1.36\times10^{-9}`$ m. Verify the recorded times even for a simple vertical command.
 
-> **Landing compatibility.** Thirty-five supplied curves end at approximately $z=-1$ m in the local north–east–down frame. [`landing_1meter.json`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/landing_1meter.json) ends near zero. Selecting it as the main maneuver still appends the built-in landing, which begins at $-1$ m. The resulting target can jump upward by almost a metre. Check the final sampled position and the first landing target together.
+> **Landing compatibility.** Thirty-five supplied curves end at approximately $`z=-1`$ m in the local north–east–down frame. [`landing_1meter.json`](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/user_defined_trajectory/landing_1meter.json) ends near zero. Selecting it as the main maneuver still appends the built-in landing, which begins at $`-1`$ m. The resulting target can jump upward by almost a metre. Check the final sampled position and the first landing target together.
 
 ## 4. Interpret yaw and its derivatives
 
-For horizontal speed $v_h=\sqrt{v_x^2+v_y^2}$ at least 0.001 m/s during the maneuver, the [yaw calculation](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.cpp#L228-L338) points the command along the horizontal tangent. With horizontal jerk components $j_x,j_y$,
+For horizontal speed $`v_h=\sqrt{v_x^2+v_y^2}`$ at least 0.001 m/s during the maneuver, the [yaw calculation](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/piecewise_polynomial_trajectory/piecewise_polynomial_trajectory.cpp#L228-L338) points the command along the horizontal tangent. With horizontal jerk components $`j_x,j_y`$,
 
-$$
-\psi=\operatorname{atan2}(v_y,v_x),\qquad
+```math
+\psi=\mathrm{atan2}(v_y,v_x),\qquad
 \dot\psi=\frac{v_xa_y-v_ya_x}{v_h^2},
-$$
+```
 
-$$
+```math
 \ddot\psi=\frac{v_xj_y-v_yj_x}{v_h^2}
 -2\frac{v_xa_x+v_ya_y}{v_h^2}\dot\psi .
-$$
+```
 
 Below the speed threshold or at and after the final knot, the code keeps the previous yaw and sets both derivatives to zero. The previous yaw starts at zero. A vertical maneuver alone supplies no horizontal heading. For comparisons wrap the angle difference consistently and identify the initial heading used for the local frame. A derivative spike near a stop deserves a check of the horizontal speed and knot data.
 
@@ -81,7 +81,7 @@ The following isolated calculation used the position evaluator and supplied take
 | Coupled NMPC pattern | 30 ms | 10 ms | −0.953863 | +46.14 mm |
 | Hybrid outer-loop pattern | 20 ms | 20 ms | −0.989941 | +10.06 mm |
 
-Positive $z$ points down. All three sequences return to $-1$ m at 24.00 s. These are **reference differences** in a calculation with no plant, solver or measured flight response. The [single-preview example](Nonlinear-Model-Predictive-Control#two-boundary-cases-in-the-reference) isolates one horizon. Here earlier previews also affect the input. A useful regression test retains the current command and the next command with and without preview, before and after each phase boundary.
+Positive $z$ points down. All three sequences return to $`-1`$ m at 24.00 s. These are **reference differences** in a calculation with no plant, solver or measured flight response. The [single-preview example](Nonlinear-Model-Predictive-Control#two-boundary-cases-in-the-reference) isolates one horizon. Here earlier previews also affect the input. A useful regression test retains the current command and the next command with and without preview, before and after each phase boundary.
 
 For SIL and HIL, check [current versus cached samples](SIL-and-HIL-Lockstep-Reference#three-times-to-keep-separate) instead. A coarse cache can repeat a target across several predictions. Check the final cached time and endpoint clamping before interpreting a constant tail.
 
@@ -98,7 +98,7 @@ Use [the 7.2 s bean file](https://github.com/andrealaffly/ACSL-flightstack-winge
 
 At 10.09 s horizontal speed exceeds the threshold and all three histories again give the same tangent heading. The [coupled horizon](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD.cpp#L252-L288) uses yaw to form a rotation. The [hybrid controller](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp#L364-L369) saves the current yaw and uses it in the [commanded body axes](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp#L972-L988). For these two QUADM logs compare **field 18**, `User Yaw [rad]`, with the expected command. Measured yaw occupies field 27 for standalone NMPC and field 36 for the hybrid.
 
-An isolated replay of all 36 files with each preview schedule found current-position differences for every file and current-yaw differences above $10^{-7}$ rad for the five bean files. The sampled velocity, acceleration, yaw rate and yaw acceleration agreed in these cases. Evaluating each horizon on a separate copy preserved the current-only values in all 72 cases. The calculation used the onboard evaluator, with no plant or controller optimization. It cannot establish an aircraft response or explain a particular flight without the command and state records.
+An isolated replay of all 36 files with each preview schedule found current-position differences for every file and current-yaw differences above $`10^{-7}`$ rad for the five bean files. The sampled velocity, acceleration, yaw rate and yaw acceleration agreed in these cases. Evaluating each horizon on a separate copy preserved the current-only values in all 72 cases. The calculation used the onboard evaluator, with no plant or controller optimization. It cannot establish an aircraft response or explain a particular flight without the command and state records.
 
 ## Next steps
 

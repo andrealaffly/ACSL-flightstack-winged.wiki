@@ -29,7 +29,7 @@ This copy follows [Home](https://github.com/andrealaffly/ACSL-flightstack-winged
 - **SIL and companion HIL.** The [first SIL run](Running-in-SIL-for-the-First-Time) and [first HIL run](Running-in-HIL-for-the-First-Time) use QUADM geometric MRAC and a 1 ms mission as an example. Check the [exchange](SIL-and-HIL-Lockstep-Reference) against [the client service reference](https://github.com/andrealaffly/acsl-chrono-simulator/wiki/Libraries-and-Lockstep-Reference). Record both revisions, step size, time history, mission and actual reference.
 - **Lab or transfer.** Identify the [optional patches](Registering-and-Testing-a-Controller-Copy) or the [native implementation transferred](Porting-a-Controller-from-the-Chrono-Simulator). A replay fixes the inputs. A closed-loop experiment feeds the response back into the next step. Keep these results distinct.
 
-**Read and write rotations consistently.** Follow the [frame convention](Coordinate-Frames-Units-and-Timing#1-state-coordinates-and-rotations). Write $R_{A\leftarrow B}$ or $q_{A\leftarrow B}$ for a rotation from $B$ to $A$. Preserve the literal C++ identifiers and log labels when quoting them. In a prediction, write $R_{I\leftarrow B}(j\mid k)$ so the frames and the prediction indices are unambiguous.
+**Read and write rotations consistently.** Follow the [frame convention](Coordinate-Frames-Units-and-Timing#1-state-coordinates-and-rotations). Write $`R_{A\leftarrow B}`$ or $`q_{A\leftarrow B}`$ for a rotation from $B$ to $A$. Preserve the literal C++ identifiers and log labels when quoting them. In a prediction, write $`R_{I\leftarrow B}(j\mid k)`$ so the frames and the prediction indices are unambiguous.
 
 ## Reconstruct an experiment
 

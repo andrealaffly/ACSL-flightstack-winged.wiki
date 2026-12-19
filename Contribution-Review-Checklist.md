@@ -16,7 +16,7 @@ Use this checklist to prepare and review a contribution to `andrealaffly/ACSL-fl
 
 - [ ] Check registration, concrete class, header/namespace identity, build inclusion, parameter loading, logger naming, and source identification.
 - [ ] State input/output dimensions, units, frames, quaternion convention, motor order, and required reference derivatives.
-- [ ] Use the [frame convention](Coordinate-Frames-Units-and-Timing#1-state-coordinates-and-rotations) for rotations and quaternions. Check $v_A=R_{A\leftarrow B}v_B$ on a known vector. Preserve literal field names and keep time indices outside the frame subscript.
+- [ ] Use the [frame convention](Coordinate-Frames-Units-and-Timing#1-state-coordinates-and-rotations) for rotations and quaternions. Check $`v_A=R_{A\leftarrow B}v_B`$ on a known vector. Preserve literal field names and keep time indices outside the frame subscript.
 - [ ] Trace initialization, state packing, derivatives, resets, caches/warm starts, and the consumers of new estimates or filtered signals.
 - [ ] Identify the integration step, sampling/timing assumptions, optimizer prediction interval, and any changed discrete algorithm.
 - [ ] Review allocation, calibration, saturation, finite-value handling, fallback behavior, and unused channels at each affected output stage.

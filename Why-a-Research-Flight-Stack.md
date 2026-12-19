@@ -10,14 +10,14 @@ The [Advanced Control Systems Lab](https://lafflitto.com/) develops this flight 
 
 Suppose the selected law is [geometric model reference adaptive control](Geometric-MRAC) (MRAC). At one instant in the turn, the aircraft is 20 cm ahead of the commanded position along the inertial $x$ axis. Its internal reference model is already 15 cm ahead of the command. The position error that drives the baseline feedback is just **5 cm**.
 
-$$
+```math
 \underbrace{p_x-p_{u,x}}_{\text{path error}}
 =\underbrace{p_x-p_{r,x}}_{\text{model tracking error}}
 +\underbrace{p_{r,x}-p_{u,x}}_{\text{model offset}}
 =0.05\ \mathrm{m}+0.15\ \mathrm{m}.
-$$
+```
 
-Here $p$ is the measured position, $p_u$ the user command and $p_r$ the reference-model position. These values illustrate a calculation. To repeat it from a QUADM geometric MRAC log, read $p_x$, $p_{u,x}$ and $p_{r,x}$ from fields **3**, **18** and **9** of the [numeric payload](Logging-and-Data-Reference) at the same instant, then compare $p_x-p_{r,x}$ with field **27** and $p_{r,x}-p_{u,x}$ with field **36**. Check the [logger](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp) for your build before using the numbers.
+Here $p$ is the measured position, $`p_u`$ the user command and $`p_r`$ the reference-model position. These values illustrate a calculation. To repeat it from a QUADM geometric MRAC log, read $`p_x`$, $`p_{u,x}`$ and $`p_{r,x}`$ from fields **3**, **18** and **9** of the [numeric payload](Logging-and-Data-Reference) at the same instant, then compare $`p_x-p_{r,x}`$ with field **27** and $`p_{r,x}-p_{u,x}`$ with field **36**. Check the [logger](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp) for your build before using the numbers.
 
 > **Theory.** [*Robust Adaptive Systems*](https://link.springer.com/book/9783032503237), Chapter 3, §§3.3 and 3.8. Separate the model response to a command from the response of the controlled plant to the model. This tells you which error a change of gain could affect directly.
 >

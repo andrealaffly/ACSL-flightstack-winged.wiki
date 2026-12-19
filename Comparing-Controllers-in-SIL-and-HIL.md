@@ -57,11 +57,11 @@ For each case, match the build selector to the mission key and verify the respon
 
 Map each [record layout](Logging-and-Data-Reference) to physical quantities before subtracting signals. Check frames and units, identify which stage of allocation each logger captures and include every active motor. Use a common interval and [time-weighted errors](Measuring-Tracking-Performance-in-SIL-HIL-and-Flight) if the sample spacing varies.
 
-**QUADM example.** Use `Controller Time [s]` as the time coordinate. Overlay the commanded x, y, and z positions first. The traces and time grid should match across the runs. For each sample $k$, let $p_k$ be the three logged `Position` components and $r_k$ the three `User Position` components. Score $\lVert p_k-r_k\rVert_2$. Geometric MRAC also records an internal reference-model position. The physical tracking question here concerns the user-commanded trajectory.
+**QUADM example.** Use `Controller Time [s]` as the time coordinate. Overlay the commanded x, y, and z positions first. The traces and time grid should match across the runs. For each sample $k$, let $`p_k`$ be the three logged `Position` components and $`r_k`$ the three `User Position` components. Score $`\lVert p_k-r_k\rVert_2`$. Geometric MRAC also records an internal reference-model position. The physical tracking question here concerns the user-commanded trajectory.
 
 | Quantity | Calculation and interpretation |
 |---|---|
-| Tracking during the moving part of the bean, 0–7.2 s | Compute $\sqrt{N^{-1}\sum_k\lVert p_k-r_k\rVert_2^2}$ and $\max_k\lVert p_k-r_k\rVert_2$, in meters. Plot error versus simulation time to locate the peak. Including the subsequent hover and landing answers a different question. |
+| Tracking during the moving part of the bean, 0–7.2 s | Compute $`\sqrt{N^{-1}\sum_k\lVert p_k-r_k\rVert_2^2}`$ and $`\max_k\lVert p_k-r_k\rVert_2`$, in meters. Plot error versus simulation time to locate the peak. Including the subsequent hover and landing answers a different question. |
 | Motor demand during the same interval | Report the minimum and maximum of each `Normalized Thrust 1 [-]` through `Normalized Thrust 4 [-]`. Inspect individual traces near peak tracking error. These are dimensionless commands. A physical saturation claim requires checking the corresponding thrust limit in the controller. |
 | Computation over the complete mission | Report the median, 95th percentile, and maximum of `Algorithm Execution Time [us]` for each controller **on each host**. Compare like host with like host. For communication timing, report the client’s `rtt_us` separately. |
 

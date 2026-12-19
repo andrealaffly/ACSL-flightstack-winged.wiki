@@ -76,17 +76,17 @@ An external client should supply mutually consistent representations even if its
 
 At the **end** of the first accepted callback for which `control_time > start_time`, the reader marks acquisition complete. The [following callbacks](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/read_pix/read_pix.cpp#L301-L392) use the saved origin. This ordering matters when control and odometry arrive at different rates. A timer callback at the scheduled start does not itself freeze the offsets.
 
-With external vision, $R_{I\leftarrow N}=R_z(-\psi_0)$ takes the original NED components into the working frame. Its quaternion is $q_{I\leftarrow N}=q_z(\psi_0)^{-1}$. The reader applies
+With external vision, $`R_{I\leftarrow N}=R_z(-\psi_0)`$ takes the original NED components into the working frame. Its quaternion is $`q_{I\leftarrow N}=q_z(\psi_0)^{-1}`$. The reader applies
 
-$$
+```math
 \begin{aligned}
 p_I&=R_{I\leftarrow N}(p_N-p_{0,N}),\\
 v_I&=R_{I\leftarrow N}v_N,\\
 q_{I\leftarrow B}&=q_{I\leftarrow N}\otimes q_{N\leftarrow B}.
 \end{aligned}
-$$
+```
 
-Here $p_{0,N}$ is the initial position in the original axes and $B$ is the body frame. For position-only correction, subtract the origin and retain attitude and velocity. Body rates retain their body basis in both cases. See the [worked 90° example](Coordinate-Frames-Units-and-Timing#worked-check-with-a-90-degree-startup-heading).
+Here $`p_{0,N}`$ is the initial position in the original axes and $B$ is the body frame. For position-only correction, subtract the origin and retain attitude and velocity. Body rates retain their body basis in both cases. See the [worked 90° example](Coordinate-Frames-Units-and-Timing#worked-check-with-a-90-degree-startup-heading).
 
 ### Shared-state timing
 
@@ -110,7 +110,7 @@ The adapter records the parsed rates in [`mocap_log.log`](https://github.com/and
 
 ### T265 visual-inertial odometry adapter
 
-The [T265 callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/vio/vio.cpp#L425-L554) remaps an incoming vector $(x,y,z)$ to $(-z,x,-y)$. The translational position, velocity and acceleration use this remapping. The adapter forms a quaternion $(w,-z,x,-y)$ from the camera orientation and right-multiplies it by the inverse mounting quaternion.
+The [T265 callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/vio/vio.cpp#L425-L554) remaps an incoming vector $`(x,y,z)`$ to $`(-z,x,-y)`$. The translational position, velocity and acceleration use this remapping. The adapter forms a quaternion $`(w,-z,x,-y)`$ from the camera orientation and right-multiplies it by the inverse mounting quaternion.
 
 [The mounting constants](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/vio/vio.hpp#L98-L112) come from [the global header](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/config/global_config.hpp#L95-L103). The adapter maps the camera angular velocity and angular acceleration into the required axes and applies the mounting rotation. Translation and attitude follow different operations. The visual-odometry publisher does not apply an additional centre-of-mass lever-arm translation here. Check the configured sensor position on the flight controller when comparing different physical points.
 
@@ -149,9 +149,9 @@ On the [Simulation side](https://github.com/andrealaffly/acsl-chrono-simulator/w
 
 [MRAC_OBSERVER](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp) integrates a set of estimators alongside the measured-state controller. The [gain file](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/control_algorithms/qrbp/MRAC_OBSERVER/gains_MRAC_OBSERVER.json) has separate `OBSERVER` and `DIFFERENTIATOR` groups. Each family contains a basic variant, a variable-structure variant, a two-layer variant and a combined variable-structure two-layer variant.
 
-- [The translational observers](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L979-L1008) use a measured output $C x$ formed from the position and velocity state. In the supplied configuration $C=[0_{3\times3}\ I_3]$, so this output selects velocity. The estimates include both position and velocity.
-- [The differentiators](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L1144-L1173) operate on angular signals. The [initialization path](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L395-L440) unwraps yaw across the $\pm\pi$ boundary and starts the estimator states from the initial measurement.
-- The [estimator callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L564-L628) recomputes derivatives at intermediate states. Its [267-state array](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.hpp#L81-L84) is separate from the 148-state controller array. With maximum substep 2.5 ms the number of substeps is $\lceil h/0.0025\rceil$. For a 10 ms step this gives four RK4 substeps.
+- [The translational observers](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L979-L1008) use a measured output $`C x`$ formed from the position and velocity state. In the supplied configuration $`C=[0_{3\times3}\ I_3]`$, so this output selects velocity. The estimates include both position and velocity.
+- [The differentiators](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L1144-L1173) operate on angular signals. The [initialization path](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L395-L440) unwraps yaw across the $`\pm\pi`$ boundary and starts the estimator states from the initial measurement.
+- The [estimator callback](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L564-L628) recomputes derivatives at intermediate states. Its [267-state array](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.hpp#L81-L84) is separate from the 148-state controller array. With maximum substep 2.5 ms the number of substeps is $`\lceil h/0.0025\rceil`$. For a 10 ms step this gives four RK4 substeps.
 
 The [run sequence](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER.cpp#L1318-L1358) uses the measured state for control and records [the parallel estimates](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/qrbp/control_algorithms/MRAC_OBSERVER/MRAC_OBSERVER_logger.cpp). To study an observer, compare its signal with the corresponding measured quantity in the same coordinates. Substituting the estimate into feedback would be a separate experimental change.
 

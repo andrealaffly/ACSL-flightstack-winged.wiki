@@ -46,15 +46,15 @@ For QUADM, check equality in the loss run up to the last step before 7.2 s. From
 
 ### Verify the injection independently of tracking
 
-Match by Step sequence first and check the associated simulation times. Use the **first sample at or after** the requested onset. For each paired sample let $u_i$ be the requested normalized command and $v_i$ the value after [the failure helper](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/flight_params/flight_params.hpp#L112-L122). Use a multiplier of one for unaffected channels and the retained fraction for the selected channel after onset. For the QUADM run, evaluate the residual
+Match by Step sequence first and check the associated simulation times. Use the **first sample at or after** the requested onset. For each paired sample let $`u_i`$ be the requested normalized command and $`v_i`$ the value after [the failure helper](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/flight_params/flight_params.hpp#L112-L122). Use a multiplier of one for unaffected channels and the retained fraction for the selected channel after onset. For the QUADM run, evaluate the residual
 
-$$
+```math
 r_i=v_i-\alpha_i u_i,\qquad
 \alpha_i=\begin{cases}
 0.85 & i=1,\ t\ge 7.2\ \mathrm{s}\ \text{in the loss case},\\
 1 & \text{otherwise}.
 \end{cases}
-$$
+```
 
 Compare the residual with the precision of both recordings. Use a nonzero request to demonstrate the change. A ratio near zero input is unreliable. QUADM uses slots 1–4. Verify 5–8 stay inactive and that the [ACSL Chrono Simulator](https://github.com/andrealaffly/acsl-chrono-simulator/wiki) applies the expected actuator mapping. Reject a test that modifies an unused slot, changes two channels, or also reduces efficiency in the [ACSL Chrono Simulator](https://github.com/andrealaffly/acsl-chrono-simulator/wiki).
 
@@ -71,13 +71,13 @@ In [lockstep](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/
 
 Compare the same moving interval in both runs. Report the change in tracking error, time to recover and time at each motor limit. Replace the onset, end time and channel names below with those in your records. Use the [field dictionary](Logging-and-Data-Reference) to check whether a thrust field is recorded before or after allocation limits.
 
-**QUADM example.** Let $p(t)$ be the three logged `Position` components and $r_d(t)$ the three `User Position` components, both in meters. Use $d(t)=\lVert p(t)-r_d(t)\rVert_2$ for path tracking. The geometric MRAC log also contains `Reference Position`, which belongs to the controller’s internal reference model. [Position channels][position]
+**QUADM example.** Let $`p(t)`$ be the three logged `Position` components and $`r_d(t)`$ the three `User Position` components, both in meters. Use $`d(t)=\lVert p(t)-r_d(t)\rVert_2`$ for path tracking. The geometric MRAC log also contains `Reference Position`, which belongs to the controller’s internal reference model. [Position channels][position]
 
 | Question | Comparison to make |
 |---|---|
-| How much tracking accuracy did the loss cost? | Overlay $d(t)$ for both runs and mark 7.2 s. First check that the commanded paths and pre-onset errors agree to the precision of the logs. Over the common 7.2–14.4 s interval, report the time-weighted RMS and peak of $d(t)$ for each run, and the loss-minus-nominal difference. A peak in both traces at the same turn also reflects the maneuver’s ordinary tracking demand. |
-| Did tracking recover while the reduction remained active? | Before running the pair, choose a position-error tolerance $\epsilon$ in meters and a dwell time $D$ in seconds appropriate to the experiment. After the first post-onset excursion above $\epsilon$, find the first time $t_r$ when all samples stay within tolerance for the next $D$ seconds. Report $t_r-7.2$ s. Distinguish “within tolerance throughout,” “no sustained return by 14.4 s,” and “insufficient coverage.” Score only the moving trajectory. |
-| Which motors took on additional demand? | Overlay the two runs’ requested commands for each motor separately. Record where demand rises or falls, and the time each allocated thrust spends at its lower or upper limit. Compare those intervals with peaks in $d(t)$. A motor pinned at its limit has no further command margin in that direction. |
+| How much tracking accuracy did the loss cost? | Overlay $`d(t)`$ for both runs and mark 7.2 s. First check that the commanded paths and pre-onset errors agree to the precision of the logs. Over the common 7.2–14.4 s interval, report the time-weighted RMS and peak of $`d(t)`$ for each run, and the loss-minus-nominal difference. A peak in both traces at the same turn also reflects the maneuver’s ordinary tracking demand. |
+| Did tracking recover while the reduction remained active? | Before running the pair, choose a position-error tolerance $`\epsilon`$ in meters and a dwell time $D$ in seconds appropriate to the experiment. After the first post-onset excursion above $`\epsilon`$, find the first time $`t_r`$ when all samples stay within tolerance for the next $D$ seconds. Report $`t_r-7.2`$ s. Distinguish “within tolerance throughout,” “no sustained return by 14.4 s,” and “insufficient coverage.” Score only the moving trajectory. |
+| Which motors took on additional demand? | Overlay the two runs’ requested commands for each motor separately. Record where demand rises or falls, and the time each allocated thrust spends at its lower or upper limit. Compare those intervals with peaks in $`d(t)`$. A motor pinned at its limit has no further command margin in that direction. |
 
 The [tracking-performance guide](Measuring-Tracking-Performance-in-SIL-HIL-and-Flight) gives the time-weighted RMS calculation. If either run ends early, report the common interval alongside its metrics and flag the incomplete maneuver. Use uninterrupted samples to establish the recovery dwell. If the aircraft was already outside tolerance at 7.2 s, identify that pre-existing error when reporting recovery. [QUADM allocation limits][bounds]
 

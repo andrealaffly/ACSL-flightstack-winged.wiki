@@ -56,7 +56,7 @@ All ranges are inclusive and **one-based after the prefix**. “Raw” is the re
 
 **Verify controller identity separately.** QUADM `mrac_geometric` and `mrac_geometric_na_ebci` have identical 217-field headers. Resolve the implementation from the binary, [selector](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/config/control_config.hpp) and actual gain file. Other platforms also share controller names. A width or directory alone cannot establish a law.
 
-The [matrix helpers](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/utils/flight_log/flight_log.hpp#L124-L141) label zero-based row and column indices. Read one column from top to bottom before advancing to the next. For QUADM geometric MRAC, entries 110, 111 and 112 are the first column of $R_{I\leftarrow B_d}$, the desired body axes expressed in the working inertial frame. Entry 113 begins column two. Matrix labels take the form `R_d index-(0|0) [-]`. Use the row and column fields in the dictionary to reconstruct a matrix. The observer and hybrid records have scalars **after** matrix entries.
+The [matrix helpers](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/utils/flight_log/flight_log.hpp#L124-L141) label zero-based row and column indices. Read one column from top to bottom before advancing to the next. For QUADM geometric MRAC, entries 110, 111 and 112 are the first column of $`R_{I\leftarrow B_d}`$, the desired body axes expressed in the working inertial frame. Entry 113 begins column two. Matrix labels take the form `R_d index-(0|0) [-]`. Use the row and column fields in the dictionary to reconstruct a matrix. The observer and hybrid records have scalars **after** matrix entries.
 
 ### Read the right force and moment
 
@@ -66,7 +66,7 @@ Seven writers print `Control input 2` through `Control input 4` with `[N]`. Thos
 
 ## 4. Work one tracking example
 
-For [QUADM geometric MRAC](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp) the controller distinguishes the position it receives, $p$, the adaptive reference-model position, $p_m$, and the user’s commanded position, $r$.
+For [QUADM geometric MRAC](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp) the controller distinguishes the position it receives, $p$, the adaptive reference-model position, $`p_m`$, and the user’s commanded position, $r$.
 
 | Fields | Interpretation | Use |
 |---|---|---|
@@ -81,11 +81,11 @@ For [QUADM geometric MRAC](https://github.com/andrealaffly/ACSL-flightstack-wing
 
 For one row the signed position residual satisfies
 
-$$
+```math
 p-r=(p-p_m)+(p_m-r).
-$$
+```
 
-Check fields 3–5 minus 18–20 against the sum of 27–29 and 36–38, allowing for text precision. For example, if the north positions are 2.46, 2.49 and 2.50 m, respectively, the tracking error is $-0.04$ m. The model-tracking part alone gives $-0.03$ m. This arithmetic example illustrates why two plausible tracking plots can differ.
+Check fields 3–5 minus 18–20 against the sum of 27–29 and 36–38, allowing for text precision. For example, if the north positions are 2.46, 2.49 and 2.50 m, respectively, the tracking error is $`-0.04`$ m. The model-tracking part alone gives $`-0.03`$ m. This arithmetic example illustrates why two plausible tracking plots can differ.
 
 ## 5. Read controller-specific diagnostics
 

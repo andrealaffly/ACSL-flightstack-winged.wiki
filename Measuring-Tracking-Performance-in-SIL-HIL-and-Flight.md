@@ -67,19 +67,19 @@ For lockstep, first check [each service exchange](SIL-and-HIL-Lockstep-Reference
 
 ## Put the records on a common time and coordinate system
 
-Let $t_m=t_c-t_0$ be maneuver time. In SIL and HIL use the recorded simulation time $t_c$ and the client’s actual maneuver origin $t_0$ (zero in the introductory example). In flight use controller time and the configured `FlightMainParams.start_time`. Verify the origin from the user position and velocity. The first flight row can occur after the threshold. Shifting it to zero can hide one update of delay.
+Let $`t_m=t_c-t_0`$ be maneuver time. In SIL and HIL use the recorded simulation time $`t_c`$ and the client’s actual maneuver origin $`t_0`$ (zero in the introductory example). In flight use controller time and the configured `FlightMainParams.start_time`. Verify the origin from the user position and velocity. The first flight row can occur after the threshold. Shifting it to zero can hide one update of delay.
 
-Compare the maneuver over $0\le t_m<T$. Exclude hover and landing from this score. The normalized phase $u=t_m/T$ aligns corresponding turns. Retain seconds for lag and processor cost. For the [matched bean inputs](Defining-a-Reference-Trajectory), the same waypoint occurs at 3.2 s in the fast case and 6.4 s in the slow one. Aligning measured peaks would suppress the lag being studied.
+Compare the maneuver over $`0\le t_m<T`$. Exclude hover and landing from this score. The normalized phase $`u=t_m/T`$ aligns corresponding turns. Retain seconds for lag and processor cost. For the [matched bean inputs](Defining-a-Reference-Trajectory), the same waypoint occurs at 3.2 s in the fast case and 6.4 s in the slow one. Aligning measured peaks would suppress the lag being studied.
 
-**Register position and heading together.** In the external-vision path the [odometry reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/read_pix/read_pix.cpp) subtracts the initial position and rotates inertial coordinates by the negative initial heading. For initial position $p_{0,N}$ and heading $\psi_0$ in the original NED frame $N$, use $p_I=R_{I\leftarrow N}(p_N-p_{0,N})$ with $R_{I\leftarrow N}=R_z(-\psi_0)$ to obtain working coordinates in $I$. The path without external vision retains heading. For lockstep verify the supplied axes. Avoid applying the transform a second time to controller data.
+**Register position and heading together.** In the external-vision path the [odometry reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/read_pix/read_pix.cpp) subtracts the initial position and rotates inertial coordinates by the negative initial heading. For initial position $`p_{0,N}`$ and heading $`\psi_0`$ in the original NED frame $N$, use $`p_I=R_{I\leftarrow N}(p_N-p_{0,N})`$ with $`R_{I\leftarrow N}=R_z(-\psi_0)`$ to obtain working coordinates in $I$. The path without external vision retains heading. For lockstep verify the supplied axes. Avoid applying the transform a second time to controller data.
 
-**Correct for marker placement.** Let $P$ be the point tracked by the controller, $M$ the marker, and $E$ the external tracking frame. Measure the displacement $r_{P\to M}^{B}$ from $P$ to $M$ in body coordinates. Recover the position of $P$ in the external frame before registering it with the controller record.
+**Correct for marker placement.** Let $P$ be the point tracked by the controller, $M$ the marker, and $E$ the external tracking frame. Measure the displacement $`r_{P\to M}^{B}`$ from $P$ to $M$ in body coordinates. Recover the position of $P$ in the external frame before registering it with the controller record.
 
-$$
+```math
 p_P^E=p_M^E-R_{E\leftarrow B}\,r_{P\to M}^{B}.
-$$
+```
 
-The arrow in $r_{P\to M}^{B}$ gives the direction of the displacement between points. The arrow in $R_{E\leftarrow B}$ tells you how to express that displacement in $E$ so that both terms use the same axes. Check the units, axis directions and attitude convention. Keep the rigid transform and uncertainty in the run record. Align clocks using independent events or shared timestamps, document offset and drift, and break the record at resets, mode changes and missing intervals. [Frames and clocks](Coordinate-Frames-Units-and-Timing) · [PX4 odometry](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/px4_msgs/msg/VehicleOdometry.msg)
+The arrow in $`r_{P\to M}^{B}`$ gives the direction of the displacement between points. The arrow in $`R_{E\leftarrow B}`$ tells you how to express that displacement in $E$ so that both terms use the same axes. Check the units, axis directions and attitude convention. Keep the rigid transform and uncertainty in the run record. Align clocks using independent events or shared timestamps, document offset and drift, and break the record at resets, mode changes and missing intervals. [Frames and clocks](Coordinate-Frames-Units-and-Timing) · [PX4 odometry](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/px4_msgs/msg/VehicleOdometry.msg)
 
 ## Measure tracking error, motor demand, and computation separately
 
@@ -99,16 +99,16 @@ For your [controller record](Logging-and-Data-Reference), locate the user comman
 
 [Geometric MRAC log fields and values][logger] · [QUADM thrust bounds][limits] · [Start of the algorithm timer][timing-start] · [Allocation, timing, and logging order][timing-end] · [Round-trip measurement][rtt]
 
-For position error $e(t)=p(t)-r_d(t)$, use timestamps when computing RMS, especially for flight records with uneven sampling. For consecutive valid samples on a common comparison interval, a trapezoidal estimate is
+For position error $`e(t)=p(t)-r_d(t)`$, use timestamps when computing RMS, especially for flight records with uneven sampling. For consecutive valid samples on a common comparison interval, a trapezoidal estimate is
 
-$$
+```math
 E_{\mathrm{RMS}} =
 \sqrt{\frac{1}{t_N-t_1}
 \sum_{k=1}^{N-1}\frac{t_{k+1}-t_k}{2}
 \left(\lVert e(t_k)\rVert^2+\lVert e(t_{k+1})\rVert^2\right)}.
-$$
+```
 
-Report $E_{\mathrm{peak}}=\max_k\lVert e(t_k)\rVert$ in meters. If a flight ends early or a record has a substantial gap, identify the covered interval and compare the other runs over that same interval. For a motor at a limit, sum elapsed time across the affected samples. Raw sample counts depend on the logging rate.
+Report $`E_{\mathrm{peak}}=\max_k\lVert e(t_k)\rVert`$ in meters. If a flight ends early or a record has a substantial gap, identify the covered interval and compare the other runs over that same interval. For a motor at a limit, sum elapsed time across the affected samples. Raw sample counts depend on the logging rate.
 
 ### Report coverage and loss of effectiveness
 
@@ -120,19 +120,19 @@ For a predictive comparison report the requested solve interval, the prediction 
 
 ### A numerical check on the scoring rule
 
-Suppose two equally spaced samples have position errors $(0.03,0.04,0)$ m and $(0,0,0.12)$ m. The Euclidean distances are 0.05 and 0.12 m. The three-dimensional RMS distance is $\sqrt{(0.05^2+0.12^2)/2}=0.0919$ m and the peak is 0.12 m. Averaging the distances gives 0.085 m, a different statistic.
+Suppose two equally spaced samples have position errors $`(0.03,0.04,0)`$ m and $`(0,0,0.12)`$ m. The Euclidean distances are 0.05 and 0.12 m. The three-dimensional RMS distance is $`\sqrt{(0.05^2+0.12^2)/2}=0.0919`$ m and the peak is 0.12 m. Averaging the distances gives 0.085 m, a different statistic.
 
 With irregular samples, a uniform average gives more weight to densely sampled portions of a run. For a time-weighted result, integrate the squared distance over the agreed interval, divide by the duration and take the square root. Record the integration method and handle gaps explicitly. Do not interpolate across a reset or a missing maneuver segment.
 
 ## Interpret the flight test
 
-When an external position measurement is available, let $p_{\mathrm{est}}$ denote the position the controller received, $p_{\mathrm{ext}}$ the registered external measurement, and $r_d$ the commanded trajectory. Compare three signed traces at matched times.
+When an external position measurement is available, let $`p_{\mathrm{est}}`$ denote the position the controller received, $`p_{\mathrm{ext}}`$ the registered external measurement, and $`r_d`$ the commanded trajectory. Compare three signed traces at matched times.
 
 | Trace | Question it answers |
 |---|---|
-| $p_{\mathrm{est}}-r_d$ | What tracking error did the onboard estimate show? |
-| $p_{\mathrm{ext}}-r_d$ | What tracking error did the external measurement show? |
-| $p_{\mathrm{est}}-p_{\mathrm{ext}}$ | How far apart were the two position records? |
+| $`p_{\mathrm{est}}-r_d`$ | What tracking error did the onboard estimate show? |
+| $`p_{\mathrm{ext}}-r_d`$ | What tracking error did the external measurement show? |
+| $`p_{\mathrm{est}}-p_{\mathrm{ext}}`$ | How far apart were the two position records? |
 
 If both position records show lag in the same turn, inspect motor demand and timing over that interval. If the discrepancy appears mainly between the two position records, examine frame registration, clock alignment, and estimator latency before attributing it to the control law. Document whether the external sensor also aided the onboard estimate. A second record from the same sensing chain provides a consistency check with shared errors. If only onboard odometry is available, label the result **estimated-position tracking error**.
 

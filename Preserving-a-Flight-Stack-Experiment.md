@@ -16,7 +16,7 @@ The build capture commands below use `evidence.py` from the [QUADM lab kit](http
 
 Copy the [manifest template](https://raw.githubusercontent.com/wiki/andrealaffly/ACSL-flightstack-winged/downloads/batch-7/Run-Manifest.template.json) for **each attempt**, including interrupted runs. Use stable identifiers so that a pair can be reconstructed from the archived folders. The entries below are a plan for the [one-gain example](Your-First-Control-Experiment). They contain no measured results.
 
-| `run.id` | Controller host | Effective x gain in s$^{-2}$ | `comparison.baseline_run_ids` | Comparison |
+| `run.id` | Controller host | Effective x gain in $`\mathrm{s}^{-2}`$ | `comparison.baseline_run_ids` | Comparison |
 |---|---|---:|---|---|
 | `SIL-A-01` | Workstation | 18.50 | `[]` | Nominal run |
 | `SIL-B-01` | Workstation | 20.35 | `["SIL-A-01"]` | Change the gain |
@@ -111,7 +111,7 @@ Each input directory must contain `controller_log.log` and its sibling `params/`
 | [compare](Comparing-Controllers-in-SIL-and-HIL) | Geometric MRAC, standalone NMPC | Two complete controllers |
 | [reset](Testing-Hybrid-Reference-Model-Resets) | Hybrid off, hybrid on | Reset option with both adaptive loops retained |
 
-The scorer checks the full header, finite fields, row count, time grid, recorded translation commands and initial position and velocity. It uses an absolute tolerance of $10^{-6}$ in each corresponding unit for paired samples and 2 µs for the 1 ms grid. It accepts a first sample at 0 or 1 ms and an end within about 2 ms of 15.2 s. Check phase boundaries, yaw, initial orientation and body rates, preview samples, external inputs and actual actuator responses independently. For a different duration, onboard data or nonuniform samples use the [general measurement procedure](Measuring-Tracking-Performance-in-SIL-HIL-and-Flight).
+The scorer checks the full header, finite fields, row count, time grid, recorded translation commands and initial position and velocity. It uses an absolute tolerance of $`10^{-6}`$ in each corresponding unit for paired samples and 2 µs for the 1 ms grid. It accepts a first sample at 0 or 1 ms and an end within about 2 ms of 15.2 s. Check phase boundaries, yaw, initial orientation and body rates, preview samples, external inputs and actual actuator responses independently. For a different duration, onboard data or nonuniform samples use the [general measurement procedure](Measuring-Tracking-Performance-in-SIL-HIL-and-Flight).
 
 ---
 

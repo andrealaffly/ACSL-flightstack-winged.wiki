@@ -60,16 +60,16 @@ src/acsl_flight/flight_log/quadm/YYYY_MM_DD/flight_run_HH_MM_SS/MRAC_GEOMETRIC/
 
 Use the [logger for your controller](Logging-and-Data-Reference) to identify the measured state, the user command and any internal reference. Score the same part of the maneuver in both runs and report the full set of active motor channels.
 
-**QUADM example.** The logger records **three different x positions**. Let $x(t)$ be the simulated aircraft position, $x_{\mathrm{m}}(t)$ the adaptive controller’s reference-model position, and $x_{\mathrm{d}}(t)$ the commanded trajectory. The gain you changed multiplies $x-x_{\mathrm{m}}$ in the baseline control law. The mission question concerns $x-x_{\mathrm{d}}$. A controller can follow its reference model closely while the model is still catching up with the maneuver.
+**QUADM example.** The logger records **three different x positions**. Let $`x(t)`$ be the simulated aircraft position, $`x_{\mathrm{m}}(t)`$ the adaptive controller’s reference-model position, and $`x_{\mathrm{d}}(t)`$ the commanded trajectory. The gain you changed multiplies $`x-x_{\mathrm{m}}`$ in the baseline control law. The mission question concerns $`x-x_{\mathrm{d}}`$. A controller can follow its reference model closely while the model is still catching up with the maneuver.
 
 | Quantity | Flight-stack log field or calculation |
 |---|---|
-| Mission tracking error $e_x=x-x_{\mathrm{d}}$ | Subtract `User Position x [m]` from `Position x [m]`. This is the error to plot and score. |
-| Error seen by the proportional feedback term | `Error in x [m]` equals $x-x_{\mathrm{m}}$. The field `Reference Position x [m]` gives $x_{\mathrm{m}}$. |
+| Mission tracking error $`e_x=x-x_{\mathrm{d}}`$ | Subtract `User Position x [m]` from `Position x [m]`. This is the error to plot and score. |
+| Error seen by the proportional feedback term | `Error in x [m]` equals $`x-x_{\mathrm{m}}`$. The field `Reference Position x [m]` gives $`x_{\mathrm{m}}`$. |
 | Motor-command range | Take the minimum and maximum of each of `Normalized Thrust 1 [-]` through `Normalized Thrust 4 [-]` over the same interval. These are dimensionless commands. Electrical power would require additional measurements. |
 | Time taken by the control calculation | `Algorithm Execution Time [us]` gives the controller’s internally timed computation. `Controller Time [s]` is the simulation time for aligning runs. |
 
-Over the same $N$ uniformly spaced samples, report the RMS error $\sqrt{N^{-1}\sum_{k=1}^{N}e_x(t_k)^2}$ and the peak absolute error $\max_k |e_x(t_k)|$, both in meters. A lower RMS can coincide with a larger peak error or a wider command range on one rotor. Plotting the signed error shows where in the maneuver that tradeoff occurs. [Logger fields and values](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp)
+Over the same $N$ uniformly spaced samples, report the RMS error $`\sqrt{N^{-1}\sum_{k=1}^{N}e_x(t_k)^2}`$ and the peak absolute error $`\max_k |e_x(t_k)|`$, both in meters. A lower RMS can coincide with a larger peak error or a wider command range on one rotor. Plotting the signed error shows where in the maneuver that tradeoff occurs. [Logger fields and values](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp)
 
 ### Check and plot the QUADM pair
 
@@ -85,7 +85,7 @@ Use `HIL-A HIL-B` and a separate filename for the companion. If any unrelated ga
 
 ### Check the sign before interpreting tracking
 
-With identical initial state, integrator and reference, the first change in x baseline force is $-m(20.35-18.50)(x-x_{\mathrm{m}})$. For a positive 0.018 m model error and the [QUADM mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp) it is **−0.04294 N**. The C++ logger gave −0.042937 N on both the 1 ms and 10 ms prescribed traces. The largest absolute change in any returned motor slot was 0.02095 and 0.02076 respectively.
+With identical initial state, integrator and reference, the first change in x baseline force is $`-m(20.35-18.50)(x-x_{\mathrm{m}})`$. For a positive 0.018 m model error and the [QUADM mass](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/control/platforms/quadm/quadm.hpp) it is **−0.04294 N**. The C++ logger gave −0.042937 N on both the 1 ms and 10 ms prescribed traces. The largest absolute change in any returned motor slot was 0.02095 and 0.02076 respectively.
 
 This replay fixes the state seen by both controllers. It checks the selected gain, direction and effect on motor demand. Measure the tracking change in closed loop. Compare peak error and time at allocation limits alongside RMS before drawing a conclusion.
 

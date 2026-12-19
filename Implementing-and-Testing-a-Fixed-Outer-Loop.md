@@ -27,7 +27,7 @@ To give a new controller its own build selector, gain file, and log directory, f
 
 ## 1. Identify the signal the outer loop must produce
 
-In `mrac_geometric::compute_translational_control_in_I()`, let $r,v\in\mathbb{R}^3$ denote vehicle position and velocity, and let $r_m,v_m,a_m\in\mathbb{R}^3$ denote the corresponding reference-model position, velocity, and acceleration. These vectors use the local north–east–down (NED) frame. The mission supplies a separate trajectory $r_d(t)$, which drives the reference model. The feedback errors are $e_p=r-r_m$ and $e_v=v-v_m$.
+In `mrac_geometric::compute_translational_control_in_I()`, let $`r,v\in\mathbb{R}^3`$ denote vehicle position and velocity, and let $`r_m,v_m,a_m\in\mathbb{R}^3`$ denote the corresponding reference-model position, velocity, and acceleration. These vectors use the local north–east–down (NED) frame. The mission supplies a separate trajectory $`r_d(t)`$, which drives the reference model. The feedback errors are $`e_p=r-r_m`$ and $`e_v=v-v_m`$.
 
 | Signal | Flight-stack member | Units |
 |---|---|---|
@@ -37,14 +37,14 @@ In `mrac_geometric::compute_translational_control_in_I()`, let $r,v\in\mathbb{R}
 | Force passed to the attitude calculation | `cim.mu_tran_I` | N in NED |
 | Heading and heading rate used with that force | `cim.psi_user`, `cim.psi_dot_user` | rad, rad/s |
 
-With nominal mass $m$, gravitational acceleration $g$, and $e_3=(0,0,1)^\top$, the existing baseline computes
+With nominal mass $m$, gravitational acceleration $g$, and $`e_3=(0,0,1)^\top`$, the existing baseline computes
 
-$$
+```math
 \mu_{\mathrm{base}}
 =m\left(-K_p e_p-K_d e_v-K_i\int_0^t e_p(s)\,ds+a_m\right)-mg e_3.
-$$
+```
 
-Controller A returns $\mu_I=\mu_{\mathrm{base}}+\mu_{\mathrm{ad}}$. Controller B returns $\mu_I=\mu_{\mathrm{base}}$. At nominal level hover with zero error, zero integral, and zero reference acceleration, B must return $(0,0,-mg)^\top$. With the QUADM nominal mass of 1.28941154 kg, this is approximately 12.65 N upward. Downstream, `compute_u1_R_d()` forms the thrust magnitude $u_1=\lVert\mu_I\rVert$ and desired body axis $b_{3d}=-\mu_I/u_1$, then uses the heading to construct $R_{I\leftarrow B_d}$, the rotation from the desired body frame into the working inertial frame. A replacement law must supply a finite, nonzero force. Its desired body axis must also have a nonzero cross product with the horizontal heading vector $(\cos\psi_d,\sin\psi_d,0)^\top$. [QUADM outer loop, force differentiator, and attitude construction](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp)
+Controller A returns $`\mu_I=\mu_{\mathrm{base}}+\mu_{\mathrm{ad}}`$. Controller B returns $`\mu_I=\mu_{\mathrm{base}}`$. At nominal level hover with zero error, zero integral, and zero reference acceleration, B must return $`(0,0,-mg)^\top`$. With the QUADM nominal mass of 1.28941154 kg, this is approximately 12.65 N upward. Downstream, `compute_u1_R_d()` forms the thrust magnitude $`u_1=\lVert\mu_I\rVert`$ and desired body axis $`b_{3d}=-\mu_I/u_1`$, then uses the heading to construct $`R_{I\leftarrow B_d}`$, the rotation from the desired body frame into the working inertial frame. A replacement law must supply a finite, nonzero force. Its desired body axis must also have a nonzero cross product with the horizontal heading vector $`(\cos\psi_d,\sin\psi_d,0)^\top`$. [QUADM outer loop, force differentiator, and attitude construction](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp)
 
 ## 2. Implement the fixed outer loop in the flight stack
 
