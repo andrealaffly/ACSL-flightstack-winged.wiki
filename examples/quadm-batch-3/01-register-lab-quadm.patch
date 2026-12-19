@@ -1,0 +1,2059 @@
+diff --git a/src/acsl_flight/CMakeLists.txt b/src/acsl_flight/CMakeLists.txt
+index 27b211c..6002280 100644
+--- a/src/acsl_flight/CMakeLists.txt
++++ b/src/acsl_flight/CMakeLists.txt
+@@ -97,6 +97,7 @@ include_directories(${Boost_INCLUDE_DIRS}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/
+                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/PID/
+                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/
++                    ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/LAB_QUADM/
+                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/NMPC/
+                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/NMPC_HYBRID/
+                     ${CMAKE_CURRENT_SOURCE_DIR}/include/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC_2L/
+@@ -135,7 +136,9 @@ set(SOURCES
+   src/control/platforms/quadm/control_algorithms/PID/PID_TD.cpp
+   src/control/platforms/quadm/control_algorithms/PID/PID_TD_logger.cpp
+   src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD.cpp
++  src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp
+   src/control/platforms/quadm/control_algorithms/MRAC_GEOMETRIC/MRAC_GEOMETRIC_TD_logger.cpp
++  src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_logger.cpp
+   src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD.cpp
+   src/control/platforms/quadm/control_algorithms/NMPC/NMPC_TD_logger.cpp
+   src/control/platforms/quadm/control_algorithms/NMPC_HYBRID/NMPC_HYBRID_TD.cpp
+diff --git a/src/acsl_flight/include/config/control_config.hpp b/src/acsl_flight/include/config/control_config.hpp
+index 9858a2b..c14b5d6 100644
+--- a/src/acsl_flight/include/config/control_config.hpp
++++ b/src/acsl_flight/include/config/control_config.hpp
+@@ -65,6 +65,7 @@
+ #define __MRAC_GEOMETRIC_2L__       10
+ #define __MRAC_GEOMETRIC_NA_EBCI__  11
+ #define __BACKSTEPPING_GEOMETRIC__  12
++#define ACSL_LAB_QUADM              13
+ 
+ // SELECT here the PLATFORM you are using ---------------------------------------------------------------------------
+ #define SELECTED_PLATFORM __QUADM__
+@@ -152,6 +153,17 @@
+         // Lockstep handshake name, must match the controller key in the simulator's sim-config.yaml
+         constexpr const char* controller_of_choice = "mrac_geometric";
+ 
++    #elif SELECTED_CONTROLLER == ACSL_LAB_QUADM
++
++        #include "global_config.hpp"
++        #if !SIMULATION_LOCKSTEP
++            #error "LAB_QUADM is a lockstep-only teaching example"
++        #endif
++        #include "LAB_QUADM_TD.hpp"
++        using _picked_controller_ = _quadm_::_lab_quadm_::lab_quadm;
++        // Same simulator mission key. Identify this variant by binary and LAB_QUADM log.
++        constexpr const char* controller_of_choice = "mrac_geometric";
++
+     #elif SELECTED_CONTROLLER == __MRAC_GEOMETRIC_2L__
+ 
+         #include "MRAC_GEOMETRIC_2L_TD.hpp"
+diff --git a/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.hpp b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.hpp
+new file mode 100644
+index 0000000..525dc70
+--- /dev/null
++++ b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.hpp
+@@ -0,0 +1,170 @@
++/***********************************************************************************************************************
++ * Copyright (c) 2024 Giri M. Kumar, Mattia Gramuglia, Andrea L'Afflitto. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
++ * following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
++ *    disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
++ *    following disclaimer in the documentation and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
++ *    products derived from this software without specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES,
++ * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ **********************************************************************************************************************/
++
++/***********************************************************************************************************************
++ * Teaching copy of QUADM MRAC_GEOMETRIC, based on main at 0ec7e6c.
++ * File:        LAB_QUADM_TD.hpp
++ * Author:      Giri Mugundan Kumar
++ * Date:        July 16, 2026
++ * For info:    Andrea L'Afflitto
++ *              a.lafflitto@vt.edu
++ *
++ * Description: MRAC with SO(3) for the medium quadrotor. Inherits
++ *              controller_base class for the basic functionality
++ *              that is to be used for all control algorithms.
++ *
++ * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
++ **********************************************************************************************************************/
++
++/*               _           _      _
++ $$$$$$\  $$\   $$\  $$$$$$\  $$$$$$$\  $$\      $$\
++$$  __$$\ $$ |  $$ |$$  __$$\ $$  __$$\ $$$\    $$$ |
++$$ /  $$ |$$ |  $$ |$$ /  $$ |$$ |  $$ |$$$$\  $$$$ |
++$$ |  $$ |$$ |  $$ |$$$$$$$$ |$$ |  $$ |$$\$$\$$ $$ |
++$$ |  $$ |$$ |  $$ |$$  __$$ |$$ |  $$ |$$ \$$$  $$ |
++$$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
++\$$$$$$ / \$$$$$$  |$$ |  $$ |$$$$$$$  |$$ | \_/ $$ |
++ \___$$$\  \______/ \__|  \__|\_______/ \__|     \__|
++     \___|
++*/
++
++#ifndef CONTROLLERS_LAB_QUADM_TD_HPP_
++#define CONTROLLERS_LAB_QUADM_TD_HPP_
++
++#include "control_algorithm_base.hpp"        // Include for the base class for the basis of control algorithms
++#include "LAB_QUADM_TD_members.hpp"     // Include for all the members of the LAB_QUADM_TD class
++#include "LAB_QUADM_TD_logger.hpp"      // Include for the logging.
++#include "adaptive_laws.hpp"                                 // Include for the adaptive laws.
++
++#include "piecewise_polynomial_trajectory.hpp" // Include for the piecwise polynomial trajectory
++
++using namespace _control_algorithm_base_;
++using namespace _piecewise_polynomial_trajectory_;
++using namespace _adaptive_laws_;
++
++// Define the number of states in the boost array for integration
++#define NSI 111
++
++namespace _quadm_{
++namespace _lab_quadm_{
++
++class lab_quadm: public controller_base
++{
++  public:
++    // Constructor
++        lab_quadm(flight_params* p, const std::string & controller_log_dir_);
++
++        // Destructor
++        ~lab_quadm();
++
++    // Implementing functions from controller_base
++        void run(const double time_step_rk4_);
++        void update(double time,
++                    double x,
++                    double y,
++                    double z,
++                    double vx,
++                    double vy,
++                    double vz,
++                    double q0,
++                    double q1,
++                    double q2,
++                    double q3,
++                    double roll,
++                    double pitch,
++                    double yaw,
++                    double w_x,
++                    double w_y,
++                    double w_z);
++
++        // Implementing getter functions from controller_base
++        float get_t1() const;
++        float get_t2() const;
++        float get_t3() const;
++        float get_t4() const;
++        float get_t5() const;
++        float get_t6() const;
++        float get_t7() const;
++        float get_t8() const;
++
++    private:
++      // Implementing functions from controller_base
++      void read_params(const std::string& jsonFile);
++      void init();
++      void validateGains() const;
++
++      // Piecewise polynomial trajectory object
++      piecewise_polynomial_trajectory ud;
++
++      // Initilaize the logger
++      lab_quadm_logger logger;
++
++    private:
++      // Define the state vector
++      rk4_array<double, NSI> y;
++      rk4_array<double, NSI> dy;
++
++      // Define the model
++      void model(const rk4_array<double, NSI> &y, rk4_array<double, NSI> &dy, double t);
++
++      // Create a RungeKutta object.
++      boost::numeric::odeint::runge_kutta4<rk4_array<double, NSI>> rk4;
++
++      // Create a RungeKutta-Cash-Karp54 object
++      boost::numeric::odeint::runge_kutta_cash_karp54<rk4_array<double, NSI>> rk54;
++
++      // Define the internal parameter members of the controller
++      controller_internal_parameters cip;
++
++      // Define the internal members of the controller
++      controller_internal_members cim;
++
++      // Define the internal integrated state members of the controller
++      controller_integrated_state_members csm;
++
++    private:
++      // Function to compute the translational control in the inertial frame
++      void compute_translational_control_in_I();
++
++      // Function to compute the thrust (u1) and the desired rotation matrix
++      void compute_u1_R_d();
++
++      // Function to observe the outerloop control input
++      void compute_translational_control_rate();
++
++      // Function to compute the rotational control input
++      void compute_rotational_control();
++
++      // Function to compute the normalized thrust
++      void compute_normalized_thrusts();
++
++      // Assign the values from rk4 to controller internal members
++      void assign_from_rk4();
++
++};
++
++} // namespace _lab_quadm_
++} // namespace _quadm_
++
++#endif  // CONTROLLERS_LAB_QUADM_TD_HPP_
+diff --git a/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_logger.hpp b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_logger.hpp
+new file mode 100644
+index 0000000..78cf67b
+--- /dev/null
++++ b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_logger.hpp
+@@ -0,0 +1,97 @@
++/***********************************************************************************************************************
++ * Copyright (c) 2024 Giri M. Kumar, Mattia Gramuglia, Andrea L'Afflitto. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
++ * following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
++ *    disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
++ *    following disclaimer in the documentation and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
++ *    products derived from this software without specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES,
++ * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ **********************************************************************************************************************/
++
++/***********************************************************************************************************************
++ * Teaching copy of QUADM MRAC_GEOMETRIC, based on main at 0ec7e6c.
++ * File:        LAB_QUADM_TD_logger.hpp
++ * Author:      Giri Mugundan Kumar
++ * Date:        August 09, 2024
++ * For info:    Andrea L'Afflitto
++ *              a.lafflitto@vt.edu
++ *
++ * Description: logging for the MRAC with SO(3) inner-loop controller.
++ *              Inherits the Blackbox class for logging and takes in the
++ *              internal members for the LAB_QUADM_TD.
++ *
++ * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
++ **********************************************************************************************************************/
++
++/*               _           _      _
++ $$$$$$\  $$\   $$\  $$$$$$\  $$$$$$$\  $$\      $$\
++$$  __$$\ $$ |  $$ |$$  __$$\ $$  __$$\ $$$\    $$$ |
++$$ /  $$ |$$ |  $$ |$$ /  $$ |$$ |  $$ |$$$$\  $$$$ |
++$$ |  $$ |$$ |  $$ |$$$$$$$$ |$$ |  $$ |$$\$$\$$ $$ |
++$$ |  $$ |$$ |  $$ |$$  __$$ |$$ |  $$ |$$ \$$$  $$ |
++$$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
++\$$$$$$ / \$$$$$$  |$$ |  $$ |$$$$$$$  |$$ | \_/ $$ |
++ \___$$$\  \______/ \__|  \__|\_______/ \__|     \__|
++     \___|
++*/
++
++#ifndef CONTROLLERS_LAB_QUADM_TD_LOGGER_HPP_
++#define CONTROLLERS_LAB_QUADM_TD_LOGGER_HPP_
++
++#include "LAB_QUADM_TD_members.hpp"     // Include for all the members of the LAB_QUADM_TD class
++#include "flight_log.hpp"                    // Include for the virtual class for logging
++#include "message_helpers.hpp"                // Include for the logging functionality
++
++using namespace _flightstack_;
++
++using namespace _flight_log_;
++
++namespace _quadm_{
++namespace _lab_quadm_{
++
++class lab_quadm_logger : public blackbox
++{
++    public:
++        // Constructor
++        lab_quadm_logger(controller_internal_members* cim,
++                          controller_integrated_state_members* csm,
++                          Eigen::Vector<float, 8>* control_input,
++                          const std::string & controller_log_dir_);
++
++        // Implementing functions from blackbox
++        void logInitHeaders();
++        bool logInitLogging();
++        void logLogData();
++
++    private:
++        // Pointers to store the address of internal members of the controller
++        controller_internal_members* CIM;
++
++        // Pointers to store the address of internal integrated state members of the controller
++        controller_integrated_state_members* CSM;
++
++        // Control input vector
++        Eigen::Vector<float, 8>* cntrl_input;
++
++        // Global Log directory
++        std::string flight_run_log_directory;
++};
++
++} // namespace _lab_quadm_
++} // namespace _quadm_
++
++#endif  // CONTROLLERS_LAB_QUADM_TD_LOGGER_HPP_
+diff --git a/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_members.hpp b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_members.hpp
+new file mode 100644
+index 0000000..071e81b
+--- /dev/null
++++ b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_members.hpp
+@@ -0,0 +1,239 @@
++/***********************************************************************************************************************
++ * Copyright (c) 2024 Giri M. Kumar, Mattia Gramuglia, Andrea L'Afflitto. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
++ * following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
++ *    disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
++ *    following disclaimer in the documentation and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
++ *    products derived from this software without specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES,
++ * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ **********************************************************************************************************************/
++
++/***********************************************************************************************************************
++ * Teaching copy of QUADM MRAC_GEOMETRIC, based on main at 0ec7e6c.
++ * File:        LAB_QUADM_TD_members.hpp
++ * Author:      Giri Mugundan Kumar
++ * Date:        July 16, 2026
++ * For info:    Andrea L'Afflitto
++ *              a.lafflitto@vt.edu
++ *
++ * Description: MRAC with SO(3) controller class members.
++ *
++ * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
++ **********************************************************************************************************************/
++
++/*               _           _      _
++ $$$$$$\  $$\   $$\  $$$$$$\  $$$$$$$\  $$\      $$\
++$$  __$$\ $$ |  $$ |$$  __$$\ $$  __$$\ $$$\    $$$ |
++$$ /  $$ |$$ |  $$ |$$ /  $$ |$$ |  $$ |$$$$\  $$$$ |
++$$ |  $$ |$$ |  $$ |$$$$$$$$ |$$ |  $$ |$$\$$\$$ $$ |
++$$ |  $$ |$$ |  $$ |$$  __$$ |$$ |  $$ |$$ \$$$  $$ |
++$$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
++\$$$$$$ / \$$$$$$  |$$ |  $$ |$$$$$$$  |$$ | \_/ $$ |
++ \___$$$\  \______/ \__|  \__|\_______/ \__|     \__|
++     \___|
++*/
++
++#ifndef CONTROLLERS_LAB_QUADM_TD_MEMBERS_HPP_
++#define CONTROLLERS_LAB_QUADM_TD_MEMBERS_HPP_
++
++#include "Eigen/Dense"
++#include "command_filter.hpp"                // Command filters
++#include <chrono>
++#include "quadm.hpp"                         // Header file for vehicle specific information and some other functions
++
++using namespace Eigen;
++namespace _quadm_{
++namespace _lab_quadm_{
++
++// Structure for all parameter members of the controller
++struct controller_internal_parameters {
++    Matrix<double, 3, 3> Kp_refmod_tran;     // Proportional Gains for the translational reference model
++    Matrix<double, 3, 3> Kd_refmod_tran;     // Derivative Gains for the translational reference model
++    Matrix<double, 3, 3> Ki_refmod_tran;     // Integral Gains for the translational reference command
++    Matrix<double, 3, 3> Kp_tran;            // Proportional Gains for the translational control
++    Matrix<double, 3, 3> Ki_tran;            // Integral Gains for the translational control
++    Matrix<double, 3, 3> Kd_tran;            // Derivative Gains for the translational control
++    Matrix<double, 6, 6> Gamma_x_tran;       // Adaptive Gains for the translational control
++    Matrix<double, 3, 3> Gamma_r_tran;       // Adaptive Gains for the translational control
++    Matrix<double, 6, 6> Gamma_Theta_tran; // Adaptive Gains for the translational control
++    Matrix<double, 6, 6> Q_tran;            // Lyapunov weighting matrix
++    Matrix<double, 6, 6> P_tran;            // Solution matrix to continuous Lyapunov equation
++    Matrix<double, 6, 6> A_tran;            // Translational system matrix
++    Matrix<double, 6, 3> B_tran;            // Translational input matrix
++    Matrix<double, 6, 6> A_ref_tran;        // Reference model system matrix
++    Matrix<double, 6, 3> B_ref_tran;        // Reference model input matrix
++    double dead_zone_delta_translational;           // Translational deadzone delta radius
++    double dead_zone_e0_translational;              // Translational deadzone error tolerance
++    double sigma_x_translational;                   // Translational E-mod gain for x (states)
++    double sigma_r_translational;                   // Translational E-mod gain for r (commands)
++    double sigma_Theta_translational;               // Translational E-mod gain for Theta (parameters)
++    double projection_x_max_x_translational;        // Translational Projection limit for Kx_hat
++    double projection_epsilon_x_translational;      // Translational Projection tolerance for Kx_hat
++    double projection_x_max_r_translational;        // Translational Projection limit for Kr_hat
++    double projection_epsilon_r_translational;      // Translational Projection tolerance for Kr_hat
++    double projection_x_max_Theta_translational;    // Translational Projection limit for Theta_hat
++    double projection_epsilon_Theta_translational;  // Translational Projection tolerance for Theta_hat
++
++    Matrix<double, 2, 2> A_filter_mu;        // Differentiator A matrix for \mu
++    Matrix<double, 2, 1> B_filter_mu;        // Differentiator B matrix for \mu
++    Matrix<double, 1, 2> C_filter_mu;        // Differentiator C matrix for q_d
++    Matrix<double, 2, 2> A_filter_omega_d;   // Differentiator A matrix for omega_d
++    Matrix<double, 2, 1> B_filter_omega_d;   // Differentiator B matrix for omega_d
++    Matrix<double, 1, 2> C_filter_omega_d;   // Differentiator C matrix for omega_d
++
++    Matrix<double, 3, 3> Kp_omega_ref;      // Proportional rotational reference model gains
++    Matrix<double, 3, 3> Ki_omega_ref;      // Integral rotational reference model gains
++    Matrix<double, 3, 3> Kp_att;             // Proportional Gains for the rotational control
++    Matrix<double, 3, 3> Kd_att;             // Derivative Gains for the rotational control
++    Matrix<double, 3, 1> Ka_att;             // The axis scaling gaisn for the rotational control
++    Matrix<double, 3, 3>  Gamma_x_rot;      // Adaptive gain for state feedback parameters
++    Matrix<double, 3, 3>  Gamma_r_rot;      // Adaptive gain for command tracking parameters
++    Matrix<double, 6, 6> Gamma_Theta_rot;    // Adaptive gain for dynamic regression parameters
++    Matrix<double, 3, 3> Q_rot;             // Lyapunov weighting matrix (rotation)
++    Matrix<double, 3, 3> P_rot;             // Lyapunov solution matrix (rotation)
++    Matrix<double, 3, 3> A_rot;             // Rotational system matrix
++    Matrix<double, 3, 3> B_rot;             // Rotational input matrix
++    Matrix<double, 3, 3> A_ref_rot;         // Rotational reference model matrix
++    Matrix<double, 3, 3> B_ref_rot;         // Rotational reference input matrix
++    double dead_zone_delta_rotational;              // Rotational deadzone delta radius
++    double dead_zone_e0_rotational;                 // Rotational deadzone error tolerance
++    double sigma_x_rotational;                      // Rotational E-mod gain for x (states)
++    double sigma_r_rotational;                      // Rotational E-mod gain for r (commands)
++    double sigma_Theta_rotational;                  // Rotational E-mod gain for Theta (parameters)
++    double projection_x_max_x_rotational;           // Rotational Projection limit for Kx_hat
++    double projection_epsilon_x_rotational;         // Rotational Projection tolerance for Kx_hat
++    double projection_x_max_r_rotational;           // Rotational Projection limit for Kr_hat
++    double projection_epsilon_r_rotational;         // Rotational Projection tolerance for Kr_hat
++    double projection_x_max_Theta_rotational;       // Rotational Projection limit for Theta_hat
++    double projection_epsilon_Theta_rotational;     // Rotational Projection tolerance for Theta_hat
++
++};
++
++// Structure for all the members that are mapped to the rk4 vector AFTER integration
++struct controller_integrated_state_members {
++  Matrix<double, 3, 1> e_tran_pos_I;               // Translational integral error
++  Matrix<double, 3, 1> e_tran_pos_ref_I;            // Translational Integral error (reference model - user cmd)
++  Matrix<double, 6, 1> x_tran_ref;                  // Reference model in I
++  Matrix<double, 6, 3> K_hat_x_tran;            // Translational Adaptive gains for x
++  Matrix<double, 3, 3> K_hat_r_tran;                // Translational Adaptive gains for r
++  Matrix<double, 6, 3> Theta_hat_tran;          // Translational Adaptive gains for Theta
++
++  Matrix<double, 3, 1> e_omega_ref_I;               // Integral error (ang vel ref model - desired angular velocity)
++  Matrix<double, 3, 1> omega_ref;               // Angular Velocity Reference model
++  Matrix<double, 3, 3> K_hat_x_rot;             // Rotational Adaptive gains for x
++  Matrix<double, 3, 3> K_hat_r_rot;             // Rotational Adaptive gains for r
++  Matrix<double, 6, 3> Theta_hat_rot;               // Rotational Adaptive gains for Theta
++};
++
++// Structure for all the internal members of the controller
++struct controller_internal_members {
++  double t;                                                      // Time
++  Matrix<double, 3, 1> r_user;                            // Translational user position command
++  Matrix<double, 3, 1> r_dot_user;                        // Translational user veloctiy command
++  Matrix<double, 3, 1> r_ddot_user;                       // Translational user acceleration command
++  double psi_user;                                               // Rotational command for psi
++  double psi_dot_user;                                           // Rotational command for psi rate
++  Matrix<double, 3, 1> r_cmd_tran;                        // Translational reference command
++  Matrix<double, 6, 1> x_tran_ref_dot;                    // Translational reference model
++  Matrix<double, 6, 1> x_tran;                            // Translational states [position; velocity]
++  Matrix<double, 3, 1> x_tran_pos;                        // Translational position
++  Matrix<double, 3, 1> x_tran_vel;                        // Translational velocity
++  Matrix<double, 3, 1> e_tran_pos_ref;                    // Translational reference model error
++  Matrix<double, 6, 1> e_tran;                            // Translational error in states [e_pos; e_vel]
++  Matrix<double, 3, 1> e_tran_pos;                        // Translational error in position
++  Matrix<double, 3, 1> e_tran_vel;                        // Translational error in velocity
++  Matrix<double, 6, 3> K_hat_x_tran_dot;                   // Adaptive gain to be integrated
++  Matrix<double, 3, 3> K_hat_r_tran_dot;                   // Adaptive gain to be integrated
++  Matrix<double, 6, 3> Theta_hat_tran_dot;             // Adaptive gain to be integrated
++  Matrix<double, 3, 1> outer_loop_regressor;               // Outer loop regressor
++  Matrix<double, 6, 1> augmented_outer_loop_regressor;   // Outer loop augmented regressor
++  double dead_zone_value_translational;                        // Dead zone val - OL
++  bool proj_op_activated_K_hat_x_translational;                // Projection activation boolean - OL - K_hat_x
++  bool proj_op_activated_K_hat_r_translational;                // Projection activation boolean - OL - K_hat_r
++  bool proj_op_activated_Theta_hat_translational;                  // Projection activation boolean - OL - Theta_hat
++  Matrix<double, 3, 1> mu_tran_baseline;                  // Baseline control input
++  Matrix<double, 3, 1> mu_tran_adaptive;                  // Adaptive control input
++  Matrix<double, 3, 1> mu_tran_I;                         // Virtual control action in the inertial frame
++  Matrix<double, 3, 1> mu_tran_I_dot;                     // Rate of virtual control action in the inertial frame
++  Matrix<double, 3, 1> mu_tran_J;                         // Virtual control action in the body frame
++
++  Matrix<double, 3, 3> Rji;                               // Rotation matrix from the body to the inertial frame
++  Matrix<double, 3, 3> Rij;                               // Rotation matrix from the inertial to the body frame
++  Matrix<double, 3, 1> c1;                                // Desired "heading" vector in the inertial frame
++  Matrix<double, 3, 1> b3d;                               // Desired body z axis
++  Matrix<double, 3, 1> b2d;                               // Desired body y axis
++  Matrix<double, 3, 1> b1d;                               // Desired body x axis
++  Matrix<double, 3, 3> R_d;                               // Desired rotation matrix
++
++  Matrix<double, 3, 1> c1_dot;                            // Desired "heading rate" vector in the inertial frame
++  Matrix<double, 3, 1> n_hat;                             // Intermediate variable to compute b2d_dot
++  Matrix<double, 3, 1> n_hat_dot;                         // Intermediate variable to compute b2d_dot
++  double sigma;                                                  // Intermediate variable to compute b2d_dot
++  Matrix<double, 3, 1> b3d_dot;                           // Differential of Desired body z axis
++  Matrix<double, 3, 1> b2d_dot;                           // Differential of Desired body y axis
++  Matrix<double, 3, 1> b1d_dot;                           // Differential of Desired body x axis
++  Matrix<double, 3, 3> R_d_dot;                           // Differential of Desired rotation matrix
++
++  // Command filters
++  _command_filters_::CommandFilter filter_mu_x;              // Command filter, input mu_tran_I(0), output mu_tran_I_dot(0)
++  _command_filters_::CommandFilter filter_mu_y;              // Command filter, input mu_tran_I(1), output mu_tran_I_dot(1)
++  _command_filters_::CommandFilter filter_mu_z;              // Command filter, input mu_tran_I(2), output mu_tran_I_dot(2)
++  _command_filters_::CommandFilter filter_omega_x_d;         // Command filter, input omega_d(0), output omega_dot_d_J(0)
++  _command_filters_::CommandFilter filter_omega_y_d;         // Command filter, input omega_d(1), output omega_dot_d_J(1)
++  _command_filters_::CommandFilter filter_omega_z_d;         // Command filter, input omega_d(2), output omega_dot_d_J(2)
++
++
++  Matrix<double, 3, 1> omega_d_in_K;                      // Desired angular velocity in the desired frame
++  Matrix<double, 3, 1> omega_d;                           // Desired angular velocity
++  Matrix<double, 3, 1> alpha_d;                           // Filtered d(omega_d)/dt in current body coordinates
++
++  Quaterniond q;                                          // Quaternion
++  Matrix<double, 3, 1> omega;                             // Angular velocity
++  Matrix<double, 3, 1> omega_cmd;                         // Angular velocity reference command
++  Matrix<double, 3, 1> omega_ref_dot;                     // Angular velocity reference model
++  Matrix<double, 3, 1> e_omega_ref;                       // Angular velocity reference model error
++  Matrix<double, 3, 1> omega_e;                           // Error in the angular velocities
++  Matrix<double, 3, 1> Xi_e;                              // Error in the attitude states
++  Matrix<double, 3, 1> inner_loop_regressor;               // Inner loop regressor vector
++  Matrix<double, 6, 1> augmented_inner_loop_regressor;   // Inner loop augmented regressor vector
++  Matrix<double, 3, 1> tau_rot_baseline;                  // Baseline rotational control input
++  Matrix<double, 3, 1> tau_rot_adaptive;                  // Adaptive rotational control input
++  Matrix<double, 3, 1> tau_rot;                           // Rotational Control action
++  Matrix<double, 3, 3> K_hat_x_rot_dot;                // Adaptive gain to be integrated
++  Matrix<double, 3, 3> K_hat_r_rot_dot;                // Adaptive gain to be integrated
++  Matrix<double, 6, 3> Theta_hat_rot_dot;                  // Adaptive gain to be integrated
++  double dead_zone_value_rotational;                               // Dead zone val - IL
++  bool proj_op_activated_K_hat_x_rotational;                       // Projection activation boolean - IL - K_hat_x
++  bool proj_op_activated_K_hat_r_rotational;                       // Projection activation boolean - IL - K_hat_r
++  bool proj_op_activated_Theta_hat_rotational;                 // Projection activation boolean - IL - Theta_hat
++
++  Matrix<double, 4, 1> u;                                 // [thrust; mx; my; mz]
++  Matrix<double, 4, 1> Thrust;                            // Newtons
++  Matrix<double, 4, 1> Sat_Thrust;                        // Saturated thrust
++  double alg_duration;                                           // Control execution duration
++  std::chrono::high_resolution_clock::time_point alg_start_time; // Algorithm Start timepoint
++  std::chrono::high_resolution_clock::time_point alg_end_time;   // Algorithm End timepoint
++};
++
++
++
++
++
++} // namespace _lab_quadm_
++} // namespace _quadm_
++
++#endif // CONTROLLERS_LAB_QUADM_TD_MEMBERS_HPP_
+diff --git a/src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json b/src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json
+new file mode 100644
+index 0000000..812f653
+--- /dev/null
++++ b/src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json
+@@ -0,0 +1,245 @@
++{
++"TRANSLATIONAL": {
++  "KP_refmod_translational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [8.0, 0.0, 0.0],
++        [0.0, 9.0, 0.0],
++        [0.0, 0.0, 9.0]
++      ]
++    },
++    "KI_refmod_translational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [0.1, 0.0, 0.0],
++        [0.0, 0.1, 0.0],
++        [0.0, 0.0, 0.8]
++      ]
++    },
++    "KD_refmod_translational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [1.0, 0.0, 0.0],
++        [0.0, 2.0, 0.0],
++        [0.0, 0.0, 2.5]
++      ]
++    },
++    "KP_translational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [18.5, 0.0, 0.0],
++        [0.0, 20.5, 0.0],
++        [0.0, 0.0, 34.5]
++      ]
++    },
++    "KI_translational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [1.8, 0.0, 0.0],
++        [0.0, 1.8, 0.0],
++        [0.0, 0.0, 3.0]
++      ]
++    },
++    "KD_translational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [9.5, 0.0, 0.0],
++        [0.0, 9.5, 0.0],
++        [0.0, 0.0, 12.6]
++      ]
++    },
++    "Gamma_x_translational": {
++      "scaling_coef": 0.5,
++      "matrix": [
++        [0.05,  0.0,   0.0,    0.0,  0.0,   0.0],
++        [ 0.0,  0.1,   0.0,    0.0,  0.0,   0.0],
++        [ 0.0,  0.0, 0.0625,   0.0,  0.0,   0.0],
++        [ 0.0,  0.0,    0.0, 0.025,  0.0,   0.0],
++        [ 0.0,  0.0,    0.0,   0.0, 0.04,   0.0],
++        [ 0.0,  0.0,    0.0,   0.0,  0.0, 0.015]
++      ]
++    },
++    "Gamma_r_translational": {
++      "scaling_coef": 0.5,
++      "matrix": [
++        [1.0, 0.0, 0.0],
++        [0.0, 1.2, 0.0],
++        [0.0, 0.0, 0.1]
++      ]
++    },
++    "Gamma_Theta_translational": {
++      "scaling_coef": 0.005,
++      "matrix": [
++        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++        [0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
++        [0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
++        [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
++        [0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
++        [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
++      ]
++    },
++    "Q_translational": {
++      "scaling_coef": 0.5,
++      "matrix": [
++        [1.2, 0.0, 0.0,   0.0, 0.0, 0.0],
++        [0.0, 1.2, 0.0,   0.0, 0.0, 0.0],
++        [0.0, 0.0, 1.2,   0.0, 0.0, 0.0],
++        [0.0, 0.0, 0.0, 0.437, 0.0, 0.0],
++        [0.0, 0.0, 0.0,   0.0, 1.0, 0.0],
++        [0.0, 0.0, 0.0,   0.0, 0.0, 1.3]
++      ]
++    }
++  },
++  "FILTERS": {
++    "A_filter_mu": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [-72, -1600],
++        [  1,     0]
++      ]
++    },
++    "B_filter_mu": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [1],
++        [0]
++      ]
++    },
++    "C_filter_mu": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [1600, 0]
++      ]
++    },
++    "A_filter_omega_d": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [-50, -2500],
++        [  1,     0]
++      ]
++    },
++    "B_filter_omega_d": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [1],
++        [0]
++      ]
++    },
++    "C_filter_omega_d": {
++      "scaling_coef": 0.15,
++      "matrix": [
++        [2500, 0]
++      ]
++    }
++  },
++"ROTATIONAL": {
++    "KP_omega_ref": {
++      "scaling_coef" : 2.5,
++      "matrix": [
++        [14.0,  0.0, 0.0],
++        [ 0.0, 12.0, 0.0],
++        [ 0.0,  0.0, 2.2]
++      ]
++    },
++    "KI_omega_ref": {
++      "scaling_coef": 2.0,
++      "matrix": [
++        [0.1,  0.0, 0.0],
++        [0.0, 0.15, 0.0],
++        [0.0,  0.0, 0.5]
++      ]
++    },
++    "KP_rotational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [62.0,  0.0,  0.0],
++        [ 0.0, 62.0,  0.0],
++        [ 0.0,  0.0,  10.0]
++      ]
++    },
++    "KD_rotational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [90.0,  0.0,  0.0],
++        [ 0.0, 90.0,  0.0],
++        [ 0.0,   0.0,  6.2]
++      ]
++    },
++    "Ka_rotational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [2.0],
++        [2.4],
++        [3.5]
++      ]
++    },
++    "Gamma_x_rotational": {
++      "scaling_coef": 0.1,
++      "matrix": [
++        [1.0, 0.0, 0.0],
++        [0.0, 1.0, 0.0],
++        [0.0, 0.0, 1.0]
++      ]
++    },
++    "Gamma_r_rotational": {
++      "scaling_coef": 0.001,
++      "matrix": [
++        [1.0, 0.0, 0.0],
++        [0.0, 1.0, 0.0],
++        [0.0, 0.0, 1.0]
++      ]
++    },
++    "Gamma_Theta_rotational": {
++      "scaling_coef": 0.01,
++      "matrix": [
++        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
++        [0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
++        [0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
++        [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
++        [0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
++        [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
++      ]
++    },
++    "Q_rotational": {
++      "scaling_coef": 1.0,
++      "matrix": [
++        [1.0, 0.0, 0.0],
++        [0.0, 1.0, 0.0],
++        [0.0, 0.0, 1.0]
++      ]
++    }
++  },
++  "ROBUSTIFICATION" : {
++    "dead_zone_delta_translational" : 0.5,
++    "dead_zone_e0_translational" : 0.15,
++
++    "sigma_x_translational" : 0.5,
++    "sigma_r_translational" : 0.5,
++    "sigma_Theta_translational" : 0.5,
++
++    "projection_x_max_x_translational" : 0.0225,
++    "projection_epsilon_x_translational": 0.04,
++
++    "projection_x_max_r_translational": 0.0225,
++    "projection_epsilon_r_translational": 0.04,
++
++    "projection_x_max_Theta_translational": 0.0225,
++    "projection_epsilon_Theta_translational": 0.04,
++
++    "dead_zone_delta_rotational" : 0.5,
++    "dead_zone_e0_rotational" : 0.002,
++
++    "sigma_x_rotational" : 0.5,
++    "sigma_r_rotational" : 0.5,
++    "sigma_Theta_rotational" : 0.5,
++
++    "projection_x_max_x_rotational" : 0.0225,
++    "projection_epsilon_x_rotational": 0.04,
++
++    "projection_x_max_r_rotational": 0.0225,
++    "projection_epsilon_r_rotational": 0.04,
++
++    "projection_x_max_Theta_rotational": 0.0225,
++    "projection_epsilon_Theta_rotational": 0.04
++  }
++}
+diff --git a/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp
+new file mode 100644
+index 0000000..7026d0c
+--- /dev/null
++++ b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp
+@@ -0,0 +1,793 @@
++/***********************************************************************************************************************
++ * Copyright (c) 2024 Giri M. Kumar, Mattia Gramuglia, Andrea L'Afflitto. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
++ * following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
++ *    disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
++ *    following disclaimer in the documentation and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
++ *    products derived from this software without specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES,
++ * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ **********************************************************************************************************************/
++
++/***********************************************************************************************************************
++ * Teaching copy of QUADM MRAC_GEOMETRIC, based on main at 0ec7e6c.
++ * File:        LAB_QUADM_TD.cpp
++ * Author:      Giri Mugundan Kumar
++ * Date:        July 16, 2026
++ * For info:    Andrea L'Afflitto
++ *              a.lafflitto@vt.edu
++ *
++ * Description: MRAC with SO(3) for the medium quadrotor. Inherts the
++ *              class controller_base for the basic functionality that
++ *              is to be used for all control algorithms.
++ *
++ * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
++ **********************************************************************************************************************/
++
++/*               _           _      _
++ $$$$$$\  $$\   $$\  $$$$$$\  $$$$$$$\  $$\      $$\
++$$  __$$\ $$ |  $$ |$$  __$$\ $$  __$$\ $$$\    $$$ |
++$$ /  $$ |$$ |  $$ |$$ /  $$ |$$ |  $$ |$$$$\  $$$$ |
++$$ |  $$ |$$ |  $$ |$$$$$$$$ |$$ |  $$ |$$\$$\$$ $$ |
++$$ |  $$ |$$ |  $$ |$$  __$$ |$$ |  $$ |$$ \$$$  $$ |
++$$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
++\$$$$$$ / \$$$$$$  |$$ |  $$ |$$$$$$$  |$$ | \_/ $$ |
++ \___$$$\  \______/ \__|  \__|\_______/ \__|     \__|
++     \___|
++*/
++
++#include "LAB_QUADM_TD.hpp"
++#include "control_law_helpers.hpp"     // Shared control law helpers
++
++namespace _quadm_{
++namespace _lab_quadm_{
++
++// Concstructor - Take care to initilaize the logger
++lab_quadm::lab_quadm(flight_params* p, const std::string & controller_log_dir_) :
++                                           controller_base(p), ud(p), logger(&cim, &csm, &control_input, controller_log_dir_) {
++
++    // Reading in the paramters
++    read_params("./src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json");
++
++    // Check the gain conditions this controller relies on, before init() uses them
++    validateGains();
++
++    // Initial Conditions
++    init();
++
++}
++
++// Destructor
++lab_quadm::~lab_quadm() {
++    // Destructor implementation
++}
++
++// Implementing virtual functions from controller_base
++void lab_quadm::read_params(const std::string& jsonFile) {
++
++    // Create the file stream
++    std::ifstream file(jsonFile);
++    nlohmann::json j;
++    file >> j;
++
++  // Controller matrices ----------------------------------------------------------------------------------------------
++  // Translational parameters
++  cip.Kp_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_refmod_translational"]);
++  cip.Ki_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KI_refmod_translational"]);
++  cip.Kd_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_refmod_translational"]);
++  cip.Kp_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_translational"]);
++  cip.Ki_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KI_translational"]);
++  cip.Kd_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KD_translational"]);
++  cip.Gamma_x_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_x_translational"]);
++  cip.Gamma_r_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["Gamma_r_translational"]);
++  cip.Gamma_Theta_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Gamma_Theta_translational"]);
++  cip.Q_tran = jsonToScaledMatrix<double, 6, 6>(j["TRANSLATIONAL"]["Q_translational"]);
++
++  // Rotational parameters
++  cip.Kp_omega_ref = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_omega_ref"]);
++  cip.Ki_omega_ref = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KI_omega_ref"]);
++  cip.Kp_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KP_rotational"]);
++  cip.Kd_att = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["KD_rotational"]);
++  cip.Ka_att = jsonToScaledMatrix<double, 3, 1>(j["ROTATIONAL"]["Ka_rotational"]);
++
++  cip.Gamma_x_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_x_rotational"]);
++  cip.Gamma_r_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Gamma_r_rotational"]);
++  cip.Gamma_Theta_rot = jsonToScaledMatrix<double, 6, 6>(j["ROTATIONAL"]["Gamma_Theta_rotational"]);
++  cip.Q_rot = jsonToScaledMatrix<double, 3, 3>(j["ROTATIONAL"]["Q_rotational"]);
++
++  // Differentiator matrices
++  cip.A_filter_mu = jsonToScaledMatrix<double, 2, 2>(j["FILTERS"]["A_filter_mu"]);
++  cip.B_filter_mu = jsonToScaledMatrix<double, 2, 1>(j["FILTERS"]["B_filter_mu"]);
++  cip.C_filter_mu = jsonToScaledMatrix<double, 1, 2>(j["FILTERS"]["C_filter_mu"]);
++  cip.A_filter_omega_d = jsonToScaledMatrix<double, 2, 2>(j["FILTERS"]["A_filter_omega_d"]);
++  cip.B_filter_omega_d = jsonToScaledMatrix<double, 2, 1>(j["FILTERS"]["B_filter_omega_d"]);
++  cip.C_filter_omega_d = jsonToScaledMatrix<double, 1, 2>(j["FILTERS"]["C_filter_omega_d"]);
++
++  // Robustification Parameters
++  cip.dead_zone_delta_translational = j["ROBUSTIFICATION"]["dead_zone_delta_translational"];
++  cip.dead_zone_e0_translational = j["ROBUSTIFICATION"]["dead_zone_e0_translational"];
++  cip.sigma_x_translational = j["ROBUSTIFICATION"]["sigma_x_translational"];
++  cip.sigma_r_translational = j["ROBUSTIFICATION"]["sigma_r_translational"];
++  cip.sigma_Theta_translational = j["ROBUSTIFICATION"]["sigma_Theta_translational"];
++  cip.projection_x_max_x_translational = j["ROBUSTIFICATION"]["projection_x_max_x_translational"];
++  cip.projection_epsilon_x_translational = j["ROBUSTIFICATION"]["projection_epsilon_x_translational"];
++  cip.projection_x_max_r_translational = j["ROBUSTIFICATION"]["projection_x_max_r_translational"];
++  cip.projection_epsilon_r_translational = j["ROBUSTIFICATION"]["projection_epsilon_r_translational"];
++  cip.projection_x_max_Theta_translational = j["ROBUSTIFICATION"]["projection_x_max_Theta_translational"];
++  cip.projection_epsilon_Theta_translational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_translational"];
++
++  cip.dead_zone_delta_rotational = j["ROBUSTIFICATION"]["dead_zone_delta_rotational"];
++  cip.dead_zone_e0_rotational = j["ROBUSTIFICATION"]["dead_zone_e0_rotational"];
++  cip.sigma_x_rotational = j["ROBUSTIFICATION"]["sigma_x_rotational"];
++  cip.sigma_r_rotational = j["ROBUSTIFICATION"]["sigma_r_rotational"];
++  cip.sigma_Theta_rotational = j["ROBUSTIFICATION"]["sigma_Theta_rotational"];
++  cip.projection_x_max_x_rotational = j["ROBUSTIFICATION"]["projection_x_max_x_rotational"];
++  cip.projection_epsilon_x_rotational = j["ROBUSTIFICATION"]["projection_epsilon_x_rotational"];
++  cip.projection_x_max_r_rotational = j["ROBUSTIFICATION"]["projection_x_max_r_rotational"];
++  cip.projection_epsilon_r_rotational = j["ROBUSTIFICATION"]["projection_epsilon_r_rotational"];
++  cip.projection_x_max_Theta_rotational = j["ROBUSTIFICATION"]["projection_x_max_Theta_rotational"];
++  cip.projection_epsilon_Theta_rotational = j["ROBUSTIFICATION"]["projection_epsilon_Theta_rotational"];
++
++}
++
++// Implementing virtual functions from controller_base
++void lab_quadm::init() {
++
++  // Set the inital conditions
++  y.fill(0.0);
++  dy.fill(0.0);
++
++  // Command filters
++  cim.filter_mu_x.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
++  cim.filter_mu_y.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
++  cim.filter_mu_z.setMatrices(cip.A_filter_mu, cip.B_filter_mu, cip.C_filter_mu);
++  cim.filter_omega_x_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
++  cim.filter_omega_y_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
++  cim.filter_omega_z_d.setMatrices(cip.A_filter_omega_d, cip.B_filter_omega_d, cip.C_filter_omega_d);
++
++  /// Translational - Initialize matrices
++  // Initialize to zero the 6x6 matrix and set the top-right 3x3 block as follows
++  initMat(cip.A_tran);
++  cip.A_tran.block<3, 3>(0, 3) = Matrix3d::Identity();
++
++  // Initialize to zero the 6x3 matrix and set the bottom 3x3 block as follows
++  initMat(cip.B_tran);
++  cip.B_tran.block<3, 3>(3, 0) = Matrix3d::Identity();
++
++  // Initialize to zero the 6x6 matrix
++  initMat(cip.A_ref_tran);
++  // Set the top-right 3x3 block as follows
++  cip.A_ref_tran.block<3, 3>(0, 3) = Matrix3d::Identity();
++  // Set the bottom-left 3x3 block as follows
++  cip.A_ref_tran.block<3, 3>(3, 0) = -cip.Kp_refmod_tran;
++  // Set the bottom-right 3x3 block as follows
++  cip.A_ref_tran.block<3, 3>(3, 3) = -cip.Kd_refmod_tran;
++
++  // Initialize to zero the 6x3 matrix and set the bottom 3x3 block as follows
++  initMat(cip.B_ref_tran);
++  cip.B_ref_tran.block<3, 3>(3, 0) = (1.0 / MASS) * Matrix3d::Identity();
++
++  // Solve the continuous Lyapunov equation to compute P_translational
++  cip.P_tran = RealContinuousLyapunovEquation(cip.A_ref_tran, cip.Q_tran);
++
++  /// Rotational - Initialize matrices
++  // Intialize to zero the 3x3 matrix
++  initMat(cip.A_rot);
++
++  // Initlize to identity the 3x3 matrix
++  cip.B_rot = Matrix3d::Identity();
++
++  // Set the 3x3 matrix as follows
++  cip.A_ref_rot << -cip.Kp_omega_ref;
++
++  // Set the 3x3 matrix as follows
++  cip.B_ref_rot = Matrix3d::Identity();
++
++  // Solve the continuous Lyapunov eequation to compute P_rotational
++  cip.P_rot = RealContinuousLyapunovEquation(cip.A_ref_rot, cip.Q_rot);
++
++}
++
++/*
++  Check the gain conditions this controller relies on. Runs once at startup, before the control loop.
++  Every failed condition is reported, then the flight stack stops.
++*/
++void lab_quadm::validateGains() const
++{
++  using namespace _gain_checks_;
++  const MsgSource source = MsgSource::CONTROL;
++  // Failure message prefix, printed before each failed gain condition
++  const std::string failed = "LAB_QUADM gain check failed:";
++  bool all_passed = true;
++
++  // Translational loop: baseline, reference model and Lyapunov weight
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isRouthStable(cip.Kp_tran, cip.Ki_tran, cip.Kd_tran), failed, "translational PID gains must be diagonal with Kp, Kd > 0, Ki >= 0 and Kd * Kp > Ki");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isSecondOrderHurwitz(cip.Kp_refmod_tran, cip.Kd_refmod_tran), failed, "translational reference model must be Hurwitz");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_tran), failed, "Q_translational must be positive definite");
++
++  // Rotational loop: baseline, reference model and Lyapunov weight
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_att), failed, "KP_rotational must be positive definite");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kd_att), failed, "KD_rotational must be positive definite");
++  // The attitude error function needs positive, distinct weights (four isolated equilibria)
++  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.Ka_att.minCoeff() > 0.0 && cip.Ka_att(0) != cip.Ka_att(1) && cip.Ka_att(0) != cip.Ka_att(2) && cip.Ka_att(1) != cip.Ka_att(2), failed, "Ka_rotational must be positive and distinct");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Kp_omega_ref), failed, "KP_omega_ref must be positive definite");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Q_rot), failed, "Q_rotational must be positive definite");
++
++  // Adaptive rates
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_tran), failed, "Gamma_x_tran must be positive definite");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_tran), failed, "Gamma_r_tran must be positive definite");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_tran), failed, "Gamma_Theta_tran must be positive definite");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_x_rot), failed, "Gamma_x_rot must be positive definite");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_r_rot), failed, "Gamma_r_rot must be positive definite");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isPositiveDefinite(cip.Gamma_Theta_rot), failed, "Gamma_Theta_rot must be positive definite");
++
++  // e-modification, dead zone and projection
++  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_translational >= 0.0, failed, "sigma_x_translational must be nonnegative");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_x_rotational >= 0.0, failed, "sigma_x_rotational must be nonnegative");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_translational >= 0.0, failed, "sigma_r_translational must be nonnegative");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_r_rotational >= 0.0, failed, "sigma_r_rotational must be nonnegative");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_translational >= 0.0, failed, "sigma_Theta_translational must be nonnegative");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, cip.sigma_Theta_rotational >= 0.0, failed, "sigma_Theta_rotational must be nonnegative");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_translational, cip.dead_zone_e0_translational), failed, "translational dead zone needs 0 < delta < 1 and e0 > 0");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidDeadZone(cip.dead_zone_delta_rotational, cip.dead_zone_e0_rotational), failed, "rotational dead zone needs 0 < delta < 1 and e0 > 0");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_translational, cip.projection_epsilon_x_translational), failed, "x translational projection needs x_max > 0 and epsilon > 0");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_translational, cip.projection_epsilon_r_translational), failed, "r translational projection needs x_max > 0 and epsilon > 0");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_translational, cip.projection_epsilon_Theta_translational), failed, "Theta translational projection needs x_max > 0 and epsilon > 0");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_x_rotational, cip.projection_epsilon_x_rotational), failed, "x rotational projection needs x_max > 0 and epsilon > 0");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_r_rotational, cip.projection_epsilon_r_rotational), failed, "r rotational projection needs x_max > 0 and epsilon > 0");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isValidProjection(cip.projection_x_max_Theta_rotational, cip.projection_epsilon_Theta_rotational), failed, "Theta rotational projection needs x_max > 0 and epsilon > 0");
++
++  // Command filters: the filter computes -A^-1 B
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_mu), failed, "A_filter_mu must be Hurwitz");
++  all_passed &= FLIGHTSTACK_REQUIRE(source, isHurwitz(cip.A_filter_omega_d), failed, "A_filter_omega_d must be Hurwitz");
++
++  if (!all_passed) {
++    FLIGHTSTACK_FATAL(source, "LAB_QUADM gains are invalid; see the errors above");
++  }
++  FLIGHTSTACK_INFO(source, "LAB_QUADM gain checks passed");
++}
++
++// Function to update all the states
++void lab_quadm::update([[maybe_unused]] double time,
++                            [[maybe_unused]] double x,
++                            [[maybe_unused]] double y,
++                            [[maybe_unused]] double z,
++                            [[maybe_unused]] double vx,
++                            [[maybe_unused]] double vy,
++                            [[maybe_unused]] double vz,
++                            [[maybe_unused]] double q0,
++                            [[maybe_unused]] double q1,
++                            [[maybe_unused]] double q2,
++                            [[maybe_unused]] double q3,
++                            [[maybe_unused]] double roll,
++                            [[maybe_unused]] double pitch,
++                            [[maybe_unused]] double yaw,
++                            [[maybe_unused]] double w_x,
++                            [[maybe_unused]] double w_y,
++                            [[maybe_unused]] double w_z)
++{
++
++  // 1. Assign all the states ----------------------------------------------------
++  cim.t = time;
++
++  // Assign the Translational States
++  cim.x_tran_pos << x,y,z;
++  cim.x_tran_vel << vx, vy, vz;
++  cim.x_tran << cim.x_tran_pos,
++                cim.x_tran_vel;
++
++  // Assign the quaternions and ensure it is normalized
++  // q0 = w, q1 = x, q2 = y, q3 = z
++  cim.q = Quaterniond(q0, q1, q2, q3).normalized();
++
++  // Assign the rotation matrices
++  cim.Rji = cim.q.toRotationMatrix(); // rotation from the body to the inertial frame
++  cim.Rij = cim.Rji.transpose();      // rotation from the inertial to the body frame
++
++  // Asign the angular velocity
++  cim.omega << w_x, w_y, w_z;
++
++  // 2. Get the reference trajectory ---------------------------------------------
++  ud.updateUserDefinedTrajectory(time);
++  cim.r_user = ud.getUserDefinedPosition();
++  cim.r_dot_user = ud.getUserDefinedVelocity();
++  cim.r_ddot_user = ud.getUserDefinedAcceleration();
++  cim.psi_user = ud.getUserDefinedYaw();
++  cim.psi_dot_user = ud.getUserDefinedYawRate();
++
++  // 3. Capture the time before the execution of the controller ------------------
++  cim.alg_start_time = std::chrono::high_resolution_clock::now();
++
++  // 4. Assign the values from the integrator ------------------------------------
++  assign_from_rk4();
++
++}
++
++// Function to assign elements from the rk4 integrator
++void lab_quadm::assign_from_rk4()
++{
++  int index = 0;
++
++  //------------ assign after integration  ------------//
++  cim.filter_mu_x.linkStates(y, index);
++  cim.filter_mu_y.linkStates(y, index);
++  cim.filter_mu_z.linkStates(y, index);
++  cim.filter_omega_x_d.linkStates(y, index);
++  cim.filter_omega_y_d.linkStates(y, index);
++  cim.filter_omega_z_d.linkStates(y, index);
++
++  assignElementsToMembers(csm.e_tran_pos_I, y, index);
++  assignElementsToMembers(csm.e_tran_pos_ref_I, y, index);
++  assignElementsToMembers(csm.x_tran_ref, y, index);
++  assignElementsToMembers(csm.K_hat_x_tran, y, index);
++  assignElementsToMembers(csm.K_hat_r_tran, y, index);
++  assignElementsToMembers(csm.Theta_hat_tran, y, index);
++
++  assignElementsToMembers(csm.e_omega_ref_I, y, index);
++  assignElementsToMembers(csm.omega_ref, y, index);
++  assignElementsToMembers(csm.K_hat_x_rot, y, index);
++  assignElementsToMembers(csm.K_hat_r_rot, y, index);
++  assignElementsToMembers(csm.Theta_hat_rot, y, index);
++}
++
++
++// Model function for integration
++void lab_quadm::model([[maybe_unused]] const rk4_array<double, NSI> &y, rk4_array<double, NSI> &dy, [[maybe_unused]] const double t)
++{
++  int index = 0;
++
++  //------------ Fill up the dy for integration  ------------//
++  cim.filter_mu_x.writeStateDerivatives(dy, index);
++  cim.filter_mu_y.writeStateDerivatives(dy, index);
++  cim.filter_mu_z.writeStateDerivatives(dy, index);
++  cim.filter_omega_x_d.writeStateDerivatives(dy, index);
++  cim.filter_omega_y_d.writeStateDerivatives(dy, index);
++  cim.filter_omega_z_d.writeStateDerivatives(dy, index);
++
++  assignElementsToDxdt(cim.e_tran_pos, dy, index);
++  assignElementsToDxdt(cim.e_tran_pos_ref, dy, index);
++  assignElementsToDxdt(cim.x_tran_ref_dot, dy, index);
++  assignElementsToDxdt(cim.K_hat_x_tran_dot, dy, index);
++  assignElementsToDxdt(cim.K_hat_r_tran_dot, dy, index);
++  assignElementsToDxdt(cim.Theta_hat_tran_dot, dy, index);
++
++  assignElementsToDxdt(cim.e_omega_ref, dy, index);
++  assignElementsToDxdt(cim.omega_ref_dot, dy, index);
++  assignElementsToDxdt(cim.K_hat_x_rot_dot, dy, index);
++  assignElementsToDxdt(cim.K_hat_r_rot_dot, dy, index);
++  assignElementsToDxdt(cim.Theta_hat_rot_dot, dy, index);
++
++}
++
++// Function to compute the outerloop control in I
++void lab_quadm::compute_translational_control_in_I()
++{
++
++  // Compute the error in the states
++  cim.e_tran_pos << cim.x_tran_pos - csm.x_tran_ref.head<3>();
++  cim.e_tran_vel << cim.x_tran_vel - csm.x_tran_ref.tail<3>();
++  cim.e_tran << cim.e_tran_pos,
++                cim.e_tran_vel;
++
++  // Compute the translational position error between the reference model and the user defined trajectory
++  cim.e_tran_pos_ref << csm.x_tran_ref.head<3>() - cim.r_user;
++
++  // Compute the refernce command input [reference model - user_defined_trajectory]
++  cim.r_cmd_tran << MASS * ( - cip.Ki_refmod_tran * csm.e_tran_pos_ref_I      // Integral term
++                              + cip.Kp_refmod_tran * cim.r_user                // Proportional term
++                              + cip.Kd_refmod_tran * cim.r_dot_user            // Derivative term
++                              + cim.r_ddot_user );                             // Feedforward term
++
++  // Reference model
++  cim.x_tran_ref_dot << cip.A_ref_tran * csm.x_tran_ref
++                      + cip.B_ref_tran * cim.r_cmd_tran;
++
++  // Compute the baseline control input
++  cim.mu_tran_baseline << MASS*( - cip.Kp_tran * cim.e_tran_pos               // Proportional term
++                                  - cip.Kd_tran * cim.e_tran_vel               // Derivative term
++                                  - cip.Ki_tran * csm.e_tran_pos_I             // Integral term
++                                  + cim.x_tran_ref_dot.tail<3>() )             // Feedforward term
++                                  - MASS * G * e3_basis;                       // Weight Dynamic inversion term
++
++  // Outer loop regressor (aerodynamic drag term), in the inertial frame like the force it corrects
++  double v_I_norm = cim.x_tran_vel.norm();
++  cim.outer_loop_regressor << -0.5 * cim.x_tran_vel * v_I_norm;
++
++  // Compute the augmented regressor vector
++  cim.augmented_outer_loop_regressor << cim.mu_tran_baseline,
++                    cim.outer_loop_regressor;
++
++  // Cache the transpose of the tracking error * P * B
++  Matrix<double, 1, 3> e_transpose_p_b = cim.e_tran.transpose() * cip.P_tran * cip.B_tran;
++
++  // Computing the scalar value output from the dead-zone modification modulation function
++  cim.dead_zone_value_translational = deadZoneModulationFunction(cim.e_tran.transpose(),
++                                              cip.dead_zone_delta_translational,
++                                              cip.dead_zone_e0_translational);
++
++  // Adaptive laws
++  cim.K_hat_x_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_x_tran,
++                                                cim.dead_zone_value_translational,
++                                                cim.x_tran,
++                                                e_transpose_p_b,
++                                                cip.sigma_x_translational,
++                                                csm.K_hat_x_tran);
++
++  cim.K_hat_r_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_r_tran,
++                                                cim.dead_zone_value_translational,
++                                                cim.r_cmd_tran,
++                                                e_transpose_p_b,
++                                                cip.sigma_r_translational,
++                                                csm.K_hat_r_tran);
++
++  cim.Theta_hat_tran_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_tran,
++                                                  cim.dead_zone_value_translational,
++                                                  -cim.augmented_outer_loop_regressor,
++                                                  e_transpose_p_b,
++                                                  cip.sigma_Theta_translational,
++                                                  csm.Theta_hat_tran);
++
++  // Projection operator - Ball
++  // Projection operator K_hat_x
++  MatrixProjectionOutput<decltype(csm.K_hat_x_tran)> proj_op_output_K_hat_x_translational =
++      _ball_::projectionMatrix(csm.K_hat_x_tran,
++                              cim.K_hat_x_tran_dot,
++                              cip.projection_x_max_x_translational,
++                              cip.projection_epsilon_x_translational,
++                              cip.Gamma_x_tran);
++
++  cim.K_hat_x_tran_dot = proj_op_output_K_hat_x_translational.projected_matrix;
++  cim.proj_op_activated_K_hat_x_translational = proj_op_output_K_hat_x_translational.projection_operator_activated;
++
++  // Projection operator K_hat_r
++  MatrixProjectionOutput<decltype(csm.K_hat_r_tran)> proj_op_output_K_hat_r_translational =
++      _ball_::projectionMatrix(csm.K_hat_r_tran,
++                              cim.K_hat_r_tran_dot,
++                              cip.projection_x_max_r_translational,
++                              cip.projection_epsilon_r_translational,
++                              cip.Gamma_r_tran);
++
++  cim.K_hat_r_tran_dot = proj_op_output_K_hat_r_translational.projected_matrix;
++  cim.proj_op_activated_K_hat_r_translational = proj_op_output_K_hat_r_translational.projection_operator_activated;
++
++  // Projection operator Theta_hat
++  MatrixProjectionOutput<decltype(csm.Theta_hat_tran)> proj_op_output_Theta_hat_translational =
++      _ball_::projectionMatrix(csm.Theta_hat_tran,
++                              cim.Theta_hat_tran_dot,
++                              cip.projection_x_max_Theta_translational,
++                              cip.projection_epsilon_Theta_translational,
++                              cip.Gamma_Theta_tran);
++
++  cim.Theta_hat_tran_dot = proj_op_output_Theta_hat_translational.projected_matrix;
++  cim.proj_op_activated_Theta_hat_translational = proj_op_output_Theta_hat_translational.projection_operator_activated;
++
++  // Adaptive control law
++  cim.mu_tran_adaptive << csm.K_hat_x_tran.transpose() * cim.x_tran
++                        + csm.K_hat_r_tran.transpose() * cim.r_cmd_tran
++                        - csm.Theta_hat_tran.transpose() * cim.augmented_outer_loop_regressor;
++
++  // Compute with the dynamic inversion without aerodynamics
++  cim.mu_tran_I << cim.mu_tran_baseline + cim.mu_tran_adaptive;
++
++}
++
++// Function to compute the outerloop translational control rate in I using the differentiator
++void lab_quadm::compute_translational_control_rate()
++{
++
++  // Feed mu to its command filters
++  cim.filter_mu_x.update(cim.mu_tran_I(0));
++  cim.filter_mu_y.update(cim.mu_tran_I(1));
++  cim.filter_mu_z.update(cim.mu_tran_I(2));
++
++  // Compute the rate of change of the translational virtual control input
++  cim.mu_tran_I_dot(0) = cim.filter_mu_x.getOutput();
++  cim.mu_tran_I_dot(1) = cim.filter_mu_y.getOutput();
++  cim.mu_tran_I_dot(2) = cim.filter_mu_z.getOutput();
++
++}
++
++// Compute the orientation commands and the desired total thrust
++void lab_quadm::compute_u1_R_d()
++{
++
++  // Compute the desired total thrust
++  cim.u(0) = cim.mu_tran_I.norm();
++
++  // Compute the desired body frame z axis
++  cim.b3d = -cim.mu_tran_I / cim.u(0);
++
++  // Compute the desired "heading" vector
++  cim.c1 << std::cos(cim.psi_user),
++            std::sin(cim.psi_user),
++              0.0;
++
++  // Construct an orthonormal triad
++  cim.n_hat = cim.b3d.cross(cim.c1);
++  cim.sigma = cim.n_hat.norm();
++  cim.b2d =  cim.n_hat / cim.sigma;
++
++  cim.b1d = cim.b2d.cross(cim.b3d);
++
++  // Construct the desired rotation matrix
++  cim.R_d.col(0) = cim.b1d;
++  cim.R_d.col(1) = cim.b2d;
++  cim.R_d.col(2) = cim.b3d;
++
++  // Compute R_d_dot
++  Matrix3d I = Matrix3d::Identity();
++
++  // compute b3d_dot
++  cim.b3d_dot = -1.0 * (1/cim.mu_tran_I.norm()) * (I - cim.b3d * cim.b3d.transpose()) * cim.mu_tran_I_dot;
++
++  // compute b2d_dot
++  cim.c1_dot << -1.0 * cim.psi_dot_user * std::sin(cim.psi_user),
++                  cim.psi_dot_user * std::cos(cim.psi_user),
++                  0.0;
++
++  cim.n_hat_dot = cim.b3d_dot.cross(cim.c1) + cim.b3d.cross(cim.c1_dot);
++
++  cim.b2d_dot = (1/cim.sigma) * (I - cim.b2d * cim.b2d.transpose()) * cim.n_hat_dot;
++
++  // compute b1d_dot
++  cim.b1d_dot = cim.b2d_dot.cross(cim.b3d) + cim.b2d.cross(cim.b3d_dot);
++
++  // assign to R_d_dot
++  cim.R_d_dot.col(0) = cim.b1d_dot;
++  cim.R_d_dot.col(1) = cim.b2d_dot;
++  cim.R_d_dot.col(2) = cim.b3d_dot;
++
++  Matrix3d omega_d_K_skew;
++  omega_d_K_skew = cim.R_d.transpose() * cim.R_d_dot;
++
++  // build the desired angular velocity in the desired frame R_d from the skew symmetric matric omega_d_K_skew
++  // omega_d_K_skew = [   0 -wd3  wd2]
++  //                  [ wd3    0 -wd1]
++  //                  [-wd2  wd1    0]
++  cim.omega_d_in_K(0) = omega_d_K_skew(2, 1);
++  cim.omega_d_in_K(1) = omega_d_K_skew(0, 2);
++  cim.omega_d_in_K(2) = omega_d_K_skew(1, 0);
++
++  // transform the desired angular velocity in the desired frame R_d to the current body frame J
++  cim.omega_d = cim.Rji.transpose() * cim.R_d * cim.omega_d_in_K;
++
++  // Feed omega_d to its command filters
++  cim.filter_omega_x_d.update(cim.omega_d(0));
++  cim.filter_omega_y_d.update(cim.omega_d(1));
++  cim.filter_omega_z_d.update(cim.omega_d(2));
++
++  // Compute the desired angular acceleration
++  Eigen::Matrix<double, 3, 1> omega_dot_d_J;
++  omega_dot_d_J(0) = cim.filter_omega_x_d.getOutput();
++  omega_dot_d_J(1) = cim.filter_omega_y_d.getOutput();
++  omega_dot_d_J(2) = cim.filter_omega_z_d.getOutput();
++
++  // omega_d is expressed in the current body frame, so the filter output is already its body-frame derivative
++  cim.alpha_d = omega_dot_d_J;
++}
++
++// Compute the rotational control
++void lab_quadm::compute_rotational_control()
++{
++
++  // Compute the error in the attitude
++  Matrix3d I = Matrix3d::Identity();
++  Matrix<double, 3, 1> e1 = I.col(0);
++  Matrix<double, 3, 1> e2 = I.col(1);
++  Matrix<double, 3, 1> e3 = I.col(2);
++  Vector3d a1e1 = cip.Ka_att(0) * e1;
++  Vector3d a2e2 = cip.Ka_att(1) * e2;
++  Vector3d a3e3 = cip.Ka_att(2) * e3;
++  Vector3d r1 = cim.R_d.transpose() * cim.Rji * e1;
++  Vector3d r2 = cim.R_d.transpose() * cim.Rji * e2;
++  Vector3d r3 = cim.R_d.transpose() * cim.Rji * e3;
++
++  cim.Xi_e = a1e1.cross(r1) + a2e2.cross(r2) + a3e3.cross(r3);
++
++  // Compute the error in the angular velocities
++  cim.omega_e << cim.omega - csm.omega_ref;
++
++  // Compute the error between the angular velocity reference model and the desired angular velocity
++  cim.e_omega_ref << csm.omega_ref - cim.omega_d;
++
++  // Compute the command angular velocity
++  cim.omega_cmd << cip.Kp_omega_ref * cim.omega_d - cip.Ki_omega_ref * csm.e_omega_ref_I + cim.alpha_d;
++
++  // Compute the derivative of the refernce angular velocity
++  cim.omega_ref_dot << cip.A_ref_rot * csm.omega_ref + cip.B_ref_rot * cim.omega_cmd;
++
++  // Cache the feedforward term: omega x (J * omega) + J * omega_ref_dot
++  const Vector3d fft = _attitude_commands_::bodyRateFeedforward(inertia_matrix_q, cim.omega, cim.omega_ref_dot);
++
++  // Compute the baseline control input
++  cim.tau_rot_baseline << inertia_matrix_q * ( - cip.Kp_att * cim.Xi_e        // Proportional term
++                                                - cip.Kd_att * cim.omega_e)    // Derivative term
++                                                + fft;                         // Feedforward term
++
++  // Inner loop regressor
++  cim.inner_loop_regressor << cim.omega(1) * cim.omega(2),
++                              cim.omega(0) * cim.omega(2),
++                              cim.omega(0) * cim.omega(1);
++
++  // Compute the augmented regressor vector
++  cim.augmented_inner_loop_regressor << cim.tau_rot_baseline, cim.inner_loop_regressor;
++
++  // Cache the transpose of the tracking error * P * B
++  Matrix<double, 1, 3> e_transpose_p_b = cim.omega_e.transpose() * cip.P_rot * cip.B_rot;
++
++  // Computing the scalar value output from the dead-zone modification modulation function
++  cim.dead_zone_value_rotational = deadZoneModulationFunction(cim.omega_e.transpose(),
++                                                              cip.dead_zone_delta_rotational,
++                                                              cip.dead_zone_e0_rotational);
++
++  // Adaptive laws
++  cim.K_hat_x_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_x_rot,
++                                                cim.dead_zone_value_rotational,
++                                                cim.omega,
++                                                e_transpose_p_b,
++                                                cip.sigma_x_rotational,
++                                                csm.K_hat_x_rot);
++
++  cim.K_hat_r_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_r_rot,
++                                                cim.dead_zone_value_rotational,
++                                                cim.omega_cmd,
++                                                e_transpose_p_b,
++                                                cip.sigma_r_rotational,
++                                                csm.K_hat_r_rot);
++
++  cim.Theta_hat_rot_dot = AdaptiveLawDeadZoneEMod(-cip.Gamma_Theta_rot,
++                                                  cim.dead_zone_value_rotational,
++                                                  -cim.augmented_inner_loop_regressor,
++                                                  e_transpose_p_b,
++                                                  cip.sigma_Theta_rotational,
++                                                  csm.Theta_hat_rot);
++
++  // Projection operator - Ball
++  // Projection operator K_hat_x
++  MatrixProjectionOutput<decltype(csm.K_hat_x_rot)> proj_op_output_K_hat_x_rotational =
++      _ball_::projectionMatrix(csm.K_hat_x_rot,
++                              cim.K_hat_x_rot_dot,
++                              cip.projection_x_max_x_rotational,
++                              cip.projection_epsilon_x_rotational,
++                              cip.Gamma_x_rot);
++
++  cim.K_hat_x_rot_dot = proj_op_output_K_hat_x_rotational.projected_matrix;
++  cim.proj_op_activated_K_hat_x_rotational = proj_op_output_K_hat_x_rotational.projection_operator_activated;
++
++  // Projection operator K_hat_r
++  MatrixProjectionOutput<decltype(csm.K_hat_r_rot)> proj_op_output_K_hat_r_rotational =
++      _ball_::projectionMatrix(csm.K_hat_r_rot,
++                              cim.K_hat_r_rot_dot,
++                              cip.projection_x_max_r_rotational,
++                              cip.projection_epsilon_r_rotational,
++                              cip.Gamma_r_rot);
++
++  cim.K_hat_r_rot_dot = proj_op_output_K_hat_r_rotational.projected_matrix;
++  cim.proj_op_activated_K_hat_r_rotational = proj_op_output_K_hat_r_rotational.projection_operator_activated;
++
++  // Projection operator Theta_hat
++  MatrixProjectionOutput<decltype(csm.Theta_hat_rot)> proj_op_output_Theta_hat_rotational =
++      _ball_::projectionMatrix(csm.Theta_hat_rot,
++                              cim.Theta_hat_rot_dot,
++                              cip.projection_x_max_Theta_rotational,
++                              cip.projection_epsilon_Theta_rotational,
++                              cip.Gamma_Theta_rot);
++
++  cim.Theta_hat_rot_dot = proj_op_output_Theta_hat_rotational.projected_matrix;
++  cim.proj_op_activated_Theta_hat_rotational = proj_op_output_Theta_hat_rotational.projection_operator_activated;
++
++  // Adaptive control law
++  cim.tau_rot_adaptive << csm.K_hat_x_rot.transpose() * cim.omega
++            + csm.K_hat_r_rot.transpose() * cim.omega_cmd
++            - csm.Theta_hat_rot.transpose() * cim.augmented_inner_loop_regressor;
++
++  // Total rotational control input
++  cim.tau_rot << cim.tau_rot_baseline + cim.tau_rot_adaptive;
++
++  // Assing the control inputs
++  cim.u(1) = cim.tau_rot(0);
++  cim.u(2) = cim.tau_rot(1);
++  cim.u(3) = cim.tau_rot(2);
++
++}
++
++// Function to compute the normalized thrusts
++void lab_quadm::compute_normalized_thrusts()
++{
++    // Compute the individual thrusts in Newtons
++  cim.Thrust << mixer_matrix_quadm * cim.u;
++
++    // Saturate each element of the Thrust vector between MIN_THRUST and MAX_THRUST
++    cim.Sat_Thrust = (cim.Thrust.cwiseMin(MAX_THRUST).cwiseMax(MIN_THRUST));
++
++    // Compute the final control inputs
++    control_input(0) = evaluatePolynomial(thrust_polynomial_coeff_quadm, cim.Sat_Thrust(0));
++    control_input(1) = evaluatePolynomial(thrust_polynomial_coeff_quadm, cim.Sat_Thrust(1));
++    control_input(2) = evaluatePolynomial(thrust_polynomial_coeff_quadm, cim.Sat_Thrust(2));
++    control_input(3) = evaluatePolynomial(thrust_polynomial_coeff_quadm, cim.Sat_Thrust(3));
++}
++
++// Function that is called in control.cpp
++void lab_quadm::run(const double time_step_rk4_) {
++
++    // Process the dynamics --------------------------------------------------------
++    // 1. Compute the aerodynamics
++
++  // 2. Compute the translational control input
++  compute_translational_control_in_I();
++
++  // 3. Compute the rate of change of the translational control input
++  compute_translational_control_rate();
++
++  // 4. Compute the thrust needed and the desired rotaion matrix
++  compute_u1_R_d();
++
++  // 5. Compute the rotational control input
++  compute_rotational_control();
++
++  // 6. Compute the normalized thrust - Final Step
++  compute_normalized_thrusts();
++
++  // 7. Do the integration
++  rk4.do_step(boost::bind(&lab_quadm::model, this, bph::_1, bph::_2, bph::_3),
++              y, cim.t, time_step_rk4_);
++
++  // Capture the time after the execution of the controller
++  cim.alg_end_time = std::chrono::high_resolution_clock::now();
++
++  // Calculate the duration of the execution
++  cim.alg_duration = std::chrono::duration_cast<std::chrono::microseconds>(
++                          cim.alg_end_time - cim.alg_start_time).count();
++
++    // 9. Log the Data after all the calculataions
++    logger.logLogData();
++}
++
++// Implementing getter functions from controller_base
++float lab_quadm::get_t1() const {
++    return control_input(0);
++}
++
++float lab_quadm::get_t2() const {
++    return control_input(1);
++}
++
++float lab_quadm::get_t3() const {
++    return control_input(2);
++}
++
++float lab_quadm::get_t4() const {
++    return control_input(3);
++}
++
++float lab_quadm::get_t5() const {
++    return control_input(4);
++}
++
++float lab_quadm::get_t6() const {
++    return control_input(5);
++}
++
++float lab_quadm::get_t7() const {
++    return control_input(6);
++}
++
++float lab_quadm::get_t8() const {
++    return control_input(7);
++}
++
++} // namesapce _lab_quadm_
++} // namespace _qrbp_
+diff --git a/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_logger.cpp b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_logger.cpp
+new file mode 100644
+index 0000000..9c05fe0
+--- /dev/null
++++ b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD_logger.cpp
+@@ -0,0 +1,427 @@
++/***********************************************************************************************************************
++ * Copyright (c) 2024 Giri M. Kumar, Mattia Gramuglia, Andrea L'Afflitto. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
++ * following conditions are met:
++ *
++ * 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
++ *    disclaimer.
++ *
++ * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
++ *    following disclaimer in the documentation and/or other materials provided with the distribution.
++ *
++ * 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
++ *    products derived from this software without specific prior written permission.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS “AS IS” AND ANY EXPRESS OR IMPLIED WARRANTIES,
++ * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ **********************************************************************************************************************/
++
++/***********************************************************************************************************************
++ * Teaching copy of QUADM MRAC_GEOMETRIC, based on main at 0ec7e6c.
++ * File:        LAB_QUADM_TD_logger.cpp
++ * Author:      Giri Mugundan Kumar
++ * Date:        July 16, 2026
++ * For info:    Andrea L'Afflitto
++ *              a.lafflitto@vt.edu
++ *
++ * Description: logging for the MRAC GEOMETRIC controller. Inherits the Blackbox class
++ *              for logging and takes in the internal members for the MRAC GEOMETRIC.
++ *
++ * GitHub:    https://github.com/andrealaffly/ACSL-flightstack-winged
++ **********************************************************************************************************************/
++
++/*               _           _      _
++ $$$$$$\  $$\   $$\  $$$$$$\  $$$$$$$\  $$\      $$\
++$$  __$$\ $$ |  $$ |$$  __$$\ $$  __$$\ $$$\    $$$ |
++$$ /  $$ |$$ |  $$ |$$ /  $$ |$$ |  $$ |$$$$\  $$$$ |
++$$ |  $$ |$$ |  $$ |$$$$$$$$ |$$ |  $$ |$$\$$\$$ $$ |
++$$ |  $$ |$$ |  $$ |$$  __$$ |$$ |  $$ |$$ \$$$  $$ |
++$$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
++\$$$$$$ / \$$$$$$  |$$ |  $$ |$$$$$$$  |$$ | \_/ $$ |
++ \___$$$\  \______/ \__|  \__|\_______/ \__|     \__|
++     \___|
++*/
++
++#include "LAB_QUADM_TD_logger.hpp"
++
++namespace _quadm_{
++namespace _lab_quadm_{
++
++lab_quadm_logger::lab_quadm_logger(controller_internal_members* cim,
++                                             controller_integrated_state_members* csm,
++                                             Eigen::Vector<float, 8>* control_input,
++                                             const std::string & controller_log_dir_) :
++                                            CIM(cim), CSM(csm), cntrl_input(control_input),
++                                            flight_run_log_directory(controller_log_dir_)
++{
++    // Initilize the logging from blackbox class.
++    if(logInitLogging()) {FLIGHTSTACK_INFO(MsgSource::LOGGER, "quadm LAB_QUADM Logger Created");};
++}
++
++// Implementing virtual functions from Blackbox
++void lab_quadm_logger::logInitHeaders() {
++    std::ostringstream oss;
++
++    oss << ", "
++        << "Controller Time [s], "
++        << "Algorithm Execution Time [us], "
++        << "Position x [m], "
++        << "Position y [m], "
++        << "Position z [m], "
++        << "Velocity x [m/s], "
++        << "Velocity y [m/s], "
++        << "Velocity z [m/s], "
++            << "Reference Position x [m], "
++        << "Reference Position y [m], "
++        << "Reference Position z [m], "
++        << "Reference Velocity x [m/s], "
++        << "Reference Velocity y [m/s], "
++        << "Reference Velocity z [m/s], "
++            << "Reference Acceleration x [m/s^2], "
++        << "Reference Acceleration y [m/s^2], "
++        << "Reference Acceleration z [m/s^2], "
++        << "User Position x [m], "
++        << "User Position y [m], "
++        << "User Position z [m], "
++        << "User Velocity x [m/s], "
++        << "User Velocity y [m/s], "
++        << "User Velocity z [m/s], "
++        << "User Acceleration x [m/s^2], "
++        << "User Acceleration y [m/s^2], "
++        << "User Acceleration z [m/s^2], "
++            << "Error in x [m], "
++        << "Error in y [m], "
++        << "Error in z [m], "
++        << "Error in vx [m/s], "
++        << "Error in vy [m/s], "
++        << "Error in vz [m/s], "
++        << "Integral Error in x [m s], "
++        << "Integral Error in y [m s], "
++        << "Integral Error in z [m s], "
++        << "Reference Error in x [m], "
++        << "Reference Error in y [m], "
++        << "Reference Error in z [m], "
++        << "Integral Reference Error in x [m s], "
++        << "Integral Reference Error in y [m s], "
++        << "Integral Reference Error in z [m s], "
++        << "Reference Command in x [-], "
++        << "Reference Command in y [-], "
++        << "Reference Command in z [-], "
++        << "mu_baseline x [N], "
++        << "mu_baseline y [N], "
++        << "mu_baseline z [N], "
++        << "mu_adaptive x [N], "
++        << "mu_adaptive y [N], "
++        << "mu_adaptive z [N], "
++        << "mu_I x [N], "
++        << "mu_I y [N], "
++        << "mu_I z [N], "
++        << "Desired w_x [rad/s], "
++        << "Desired w_y [rad/s], "
++        << "Desired w_z [rad/s], "
++        << "Desired w_x_dot [rad/s^2], "
++        << "Desired w_y_dot [rad/s^2], "
++        << "Desired w_z_dot [rad/s^2], "
++        << "w_x [rad/s], "
++        << "w_y [rad/s], "
++        << "w_z [rad/s], "
++        << "Command w_x [rad/s], "
++        << "Command w_y [rad/s], "
++        << "Command w_z [rad/s], "
++        << "Reference w_x [rad/s], "
++        << "Reference w_y [rad/s], "
++        << "Reference w_z [rad/s], "
++        << "Reference alpha_x [rad/s^2], "
++        << "Reference alpha_y [rad/s^2], "
++        << "Reference alpha_z [rad/s^2], "
++        << "Reference error in w_x [rad/s], "
++        << "Reference error in w_y [rad/s], "
++        << "Reference error in w_z [rad/s], "
++        << "Xi_e x [-], "
++        << "Xi_e y [-], "
++        << "Xi_e z [-], "
++        << "Error in w_x [rad/s], "
++        << "Error in w_y [rad/s], "
++        << "Error in w_z [rad/s], "
++        << "Integral reference error in w_x [rad], "
++        << "Integral reference error in w_y [rad], "
++        << "Integral reference error in w_z [rad], "
++        << "Tau x baseline [Nm], "
++        << "Tau y baseline [Nm], "
++        << "Tau z baseline [Nm], "
++        << "Tau x adaptive [Nm], "
++        << "Tau y adaptive [Nm], "
++        << "Tau z adaptive [Nm], "
++        << "Control input 1 [N], "
++        << "Control input 2 [N], "
++        << "Control input 3 [N], "
++        << "Control input 4 [N], "
++        << "Thrust Motor 1 [N], "
++        << "Thrust Motor 2 [N], "
++        << "Thrust Motor 3 [N], "
++        << "Thrust Motor 4 [N], "
++        << "Normalized Thrust 1 [-], "
++        << "Normalized Thrust 2 [-], "
++        << "Normalized Thrust 3 [-], "
++        << "Normalized Thrust 4 [-], "
++        << "dead_zone_value_translational [-], "
++        << "dead_zone_value_rotational [-], "
++        << "proj_op_activated_K_hat_x_translational [-], "
++        << "proj_op_activated_K_hat_r_translational [-], "
++        << "proj_op_activated_Theta_hat_translational [-], "
++        << "proj_op_activated_K_hat_x_rotational [-], "
++        << "proj_op_activated_K_hat_r_rotational [-], "
++        << "proj_op_activated_Theta_hat_rotational [-], "
++        ;
++
++        // Use the helper function to create the header for the matrix data
++        generateMatrixHeaders(oss, "R_d", CIM->R_d, "[-]");
++        generateMatrixHeaders(oss, "R_d_dot", CIM->R_d_dot, "[-]" );
++        generateMatrixHeaders(oss, "R_ji", CIM->Rji, "[-]");
++        generateMatrixHeaders(oss, "K_hat_x_translational", CSM->K_hat_x_tran, "[-]");
++        generateMatrixHeaders(oss, "K_hat_r_translational", CSM->K_hat_r_tran, "[-]");
++        generateMatrixHeaders(oss, "Theta_hat_translational", CSM->Theta_hat_tran, "[-]");
++        generateMatrixHeaders(oss, "K_hat_x_rotational", CSM->K_hat_x_rot, "[-]");
++        generateMatrixHeaders(oss, "K_hat_r_rotational", CSM->K_hat_r_rot, "[-]");
++        generateMatrixHeaders(oss, "Theta_hat_rotational", CSM->Theta_hat_rot, "[-]");
++
++    BOOST_LOG(logger_logdata) << oss.str();
++}
++
++// Implementing virtual functions from Blackbox
++bool lab_quadm_logger::logInitLogging() {
++    try {
++        // Create the directory path for the controller specific flight run logs
++        std::string flight_run_controller_specific_directory = flight_run_log_directory + "/" + "LAB_QUADM";
++
++        // Check if the directory exits, and create it if it doesn't
++        if (!std::filesystem::exists(flight_run_controller_specific_directory))
++        {
++            std::filesystem::create_directories(flight_run_controller_specific_directory);
++        }
++
++        // Generate the log file name with a timestamp
++        std::stringstream log_ss;
++        log_ss << flight_run_controller_specific_directory << "/controller_log" << ".log";
++        std::string log_filename = log_ss.str();
++
++        // Add the "Tag" attribute with a constant value of "LogDataTag" to the logger
++        logger_logdata.add_attribute("Tag", attrs::constant<std::string>("LogDataTag"));
++
++        // Define a synchronous sink with a text ostream backend
++        typedef sinks::synchronous_sink<sinks::text_ostream_backend> text_sink;
++        boost::shared_ptr<text_sink> logdata_sink = boost::make_shared<text_sink>();
++
++        // Add a stream to the backend (in this case, a file stream)
++        logdata_sink->locked_backend()->add_stream(boost::make_shared<std::ofstream>(log_filename));
++
++        // Set the formatter for the sink
++        logdata_sink->set_formatter(
++            expr::stream
++            << "[" << expr::format_date_time<boost::posix_time::ptime>("TimeStamp", "%Y-%m-%d %H:%M:%S.%f") << "] " // Format date and time
++            << "[" << expr::attr<boost::log::attributes::current_thread_id::value_type>("ThreadID") << "] " // Current thread ID
++            << "[" << expr::attr<std::string>("Tag") << "] " // Tag attribute value
++            << "[" << expr::attr<boost::log::attributes::current_process_id::value_type>("ProcessID") << "] " // Current process ID
++            << "[" << expr::attr<unsigned int>("LineID") << "] " // Line ID
++            << expr::smessage // Log message
++        );
++
++        // Add the sink to the logging core
++        logging::core::get()->add_sink(logdata_sink);
++
++        // Set a filter for the sink
++        logdata_sink->set_filter(expr::has_attr("Tag") && expr::attr<std::string>("Tag") == "LogDataTag");
++
++        logging::add_common_attributes(); // Add attributes like timestamp
++
++        // Initilaize the logging headers
++        logInitHeaders();
++
++        // Create the directory path for the controller specific flight run for parameters and gains used
++        std::string flight_run_controller_specific_parameter_directory = flight_run_controller_specific_directory + "/" + "params";
++
++        // Check if the direcotry exits, and create it if it doesn't
++        if (!std::filesystem::exists(flight_run_controller_specific_parameter_directory))
++        {
++            std::filesystem::create_directories(flight_run_controller_specific_parameter_directory);
++        }
++
++        // Copy the flight parameters over
++        std::string params_source_file = "./src/acsl_flight/params/flight_params/flight_main_params.json";
++        std::stringstream params_target_ss;
++        params_target_ss << flight_run_controller_specific_parameter_directory << "/flight_main_params.json" ;
++        std::string params_target_file = params_target_ss.str();
++
++        if (!std::filesystem::exists(params_source_file)) {
++            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "MAIN PARAMS FILE NOT PRESENT");
++        }
++
++        if (std::filesystem::exists(params_source_file)) {
++            std::filesystem::copy(params_source_file, params_target_file);
++        }
++
++        // Copy the gains parameters over
++        std::string gains_source_file = "./src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json";
++        std::stringstream gains_target_ss;
++        gains_target_ss << flight_run_controller_specific_parameter_directory << "/gains_LAB_QUADM.json" ;
++        std::string gains_target_file = gains_target_ss.str();
++
++        if (!std::filesystem::exists(gains_source_file)) {
++            FLIGHTSTACK_FATAL(MsgSource::LOGGER, "GAINS FILE NOT PRESENT");
++        }
++
++        if (std::filesystem::exists(gains_source_file)) {
++            std::filesystem::copy(gains_source_file, gains_target_file);
++        }
++
++        // Return true if all successful
++        return true;
++
++    } catch (const std::filesystem::filesystem_error& e) {
++        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Filesystem error:", e.what());
++    } catch (const std::exception& e) {
++        FLIGHTSTACK_FATAL(MsgSource::LOGGER, "Exeption:", e.what());
++    }
++
++    return false; // IF there are errors
++}
++
++// Implementing virtual functions from Blackbox
++void lab_quadm_logger::logLogData() {
++    // Log the data
++    std::ostringstream oss;
++
++    oss << ", "
++        << CIM->t << ", "
++        << CIM->alg_duration << ", "
++        << CIM->x_tran(0) << ", "
++        << CIM->x_tran(1) << ", "
++        << CIM->x_tran(2) << ", "
++        << CIM->x_tran(3) << ", "
++        << CIM->x_tran(4) << ", "
++        << CIM->x_tran(5) << ", "
++        << CSM->x_tran_ref(0) << ", "
++        << CSM->x_tran_ref(1) << ", "
++        << CSM->x_tran_ref(2) << ", "
++        << CSM->x_tran_ref(3) << ", "
++        << CSM->x_tran_ref(4) << ", "
++        << CSM->x_tran_ref(5) << ", "
++        << CIM->x_tran_ref_dot(3) << ", "
++        << CIM->x_tran_ref_dot(4) << ", "
++        << CIM->x_tran_ref_dot(5) << ", "
++        << CIM->r_user(0) << ", "
++        << CIM->r_user(1) << ", "
++        << CIM->r_user(2) << ", "
++        << CIM->r_dot_user(0) << ", "
++        << CIM->r_dot_user(1) << ", "
++        << CIM->r_dot_user(2) << ", "
++        << CIM->r_ddot_user(0) << ", "
++        << CIM->r_ddot_user(1) << ", "
++        << CIM->r_ddot_user(2) << ", "
++        << CIM->e_tran(0) << ", "
++        << CIM->e_tran(1) << ", "
++        << CIM->e_tran(2) << ", "
++        << CIM->e_tran(3) << ", "
++        << CIM->e_tran(4) << ", "
++        << CIM->e_tran(5) << ", "
++        << CSM->e_tran_pos_I(0) << ", "
++        << CSM->e_tran_pos_I(1) << ", "
++        << CSM->e_tran_pos_I(2) << ", "
++        << CIM->e_tran_pos_ref(0) << ", "
++        << CIM->e_tran_pos_ref(1) << ", "
++        << CIM->e_tran_pos_ref(2) << ", "
++        << CSM->e_tran_pos_ref_I(0) << ", "
++        << CSM->e_tran_pos_ref_I(1) << ", "
++        << CSM->e_tran_pos_ref_I(2) << ", "
++        << CIM->r_cmd_tran(0) << ", "
++        << CIM->r_cmd_tran(1) << ", "
++        << CIM->r_cmd_tran(2) << ", "
++        << CIM->mu_tran_baseline(0) << ", "
++        << CIM->mu_tran_baseline(1) << ", "
++        << CIM->mu_tran_baseline(2) << ", "
++        << CIM->mu_tran_adaptive(0) << ", "
++        << CIM->mu_tran_adaptive(1) << ", "
++        << CIM->mu_tran_adaptive(2) << ", "
++        << CIM->mu_tran_I(0) << ", "
++        << CIM->mu_tran_I(1) << ", "
++        << CIM->mu_tran_I(2) << ", "
++        << CIM->omega_d(0) << ", "
++        << CIM->omega_d(1) << ", "
++        << CIM->omega_d(2) << ", "
++        << CIM->alpha_d(0) << ", "
++        << CIM->alpha_d(1) << ", "
++        << CIM->alpha_d(2) << ", "
++        << CIM->omega(0) << ", "
++        << CIM->omega(1) << ", "
++        << CIM->omega(2) << ", "
++        << CIM->omega_cmd(0) << ", "
++        << CIM->omega_cmd(1) << ", "
++        << CIM->omega_cmd(2) << ", "
++        << CSM->omega_ref(0) << ", "
++        << CSM->omega_ref(1) << ", "
++        << CSM->omega_ref(2) << ", "
++        << CIM->omega_ref_dot(0) << ", "
++        << CIM->omega_ref_dot(1) << ", "
++        << CIM->omega_ref_dot(2) << ", "
++        << CIM->e_omega_ref(0) << ", "
++        << CIM->e_omega_ref(1) << ", "
++        << CIM->e_omega_ref(2) << ", "
++        << CIM->Xi_e(0) << ", "
++        << CIM->Xi_e(1) << ", "
++        << CIM->Xi_e(2) << ", "
++        << CIM->omega_e(0) << ", "
++        << CIM->omega_e(1) << ", "
++        << CIM->omega_e(2) << ", "
++        << CSM->e_omega_ref_I(0) << ", "
++        << CSM->e_omega_ref_I(1) << ", "
++        << CSM->e_omega_ref_I(2) << ", "
++        << CIM->tau_rot_baseline(0) << ", "
++        << CIM->tau_rot_baseline(1) << ", "
++        << CIM->tau_rot_baseline(2) << ", "
++        << CIM->tau_rot_adaptive(0) << ", "
++        << CIM->tau_rot_adaptive(1) << ", "
++        << CIM->tau_rot_adaptive(2) << ", "
++        << CIM->u(0) << ", "
++        << CIM->u(1) << ", "
++        << CIM->u(2) << ", "
++        << CIM->u(3) << ", "
++        << CIM->Sat_Thrust(0) << ", "
++        << CIM->Sat_Thrust(1) << ", "
++        << CIM->Sat_Thrust(2) << ", "
++        << CIM->Sat_Thrust(3) << ", "
++        << (*cntrl_input)(0) << ", "
++        << (*cntrl_input)(1) << ", "
++        << (*cntrl_input)(2) << ", "
++        << (*cntrl_input)(3) << ", "
++        << CIM->dead_zone_value_translational << ", "
++        << CIM->dead_zone_value_rotational << ", "
++        << CIM->proj_op_activated_K_hat_x_translational << ", "
++        << CIM->proj_op_activated_K_hat_r_translational << ", "
++        << CIM->proj_op_activated_Theta_hat_translational << ", "
++        << CIM->proj_op_activated_K_hat_x_rotational << ", "
++        << CIM->proj_op_activated_K_hat_r_rotational << ", "
++        << CIM->proj_op_activated_Theta_hat_rotational << ", "
++        ;
++
++        // User helper functions to output the matrix data
++        appendEigenData(oss, CIM->R_d);
++        appendEigenData(oss, CIM->R_d_dot);
++        appendEigenData(oss, CIM->Rji);
++        appendEigenData(oss, CSM->K_hat_x_tran);
++        appendEigenData(oss, CSM->K_hat_r_tran);
++        appendEigenData(oss, CSM->Theta_hat_tran);
++        appendEigenData(oss, CSM->K_hat_x_rot);
++        appendEigenData(oss, CSM->K_hat_r_rot);
++        appendEigenData(oss, CSM->Theta_hat_rot);
++
++    BOOST_LOG(logger_logdata) << oss.str();
++}
++
++} // namespace _lab_quadm_
++} // namespace _quadm_

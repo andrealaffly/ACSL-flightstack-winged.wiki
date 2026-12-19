@@ -1,484 +1,142 @@
-# Pixhawk Setup
+# Flight controller setup
 
-The pixhawk takes care of the low level control in the ACSL Ecosystem, namely, sensor fusion and controlling the motors. We recommend using Pixhawk 6C and for performance related issues. This section deals with flashing the latest [PX4-Autopilot firmware](https://px4.io/) onto the board and setting it up for three sensor fusion methods.
+> [Home](Home) · [Reader guide](How-To-Use-Wiki) · [Technical reference](Technical-Reference-Index)
 
-## 1. Compilng the Firmware
+By the end of this procedure, you should be able to lift or rotate a disarmed aircraft by hand and see the expected change in its estimated state on the companion computer. This tests the signal the research controller will receive. The worked configuration uses a **Holybro Pixhawk 6C running PX4 v1.15.0** and a Linux companion computer with the `ACSL-flightstack-winged` workspace built. Use the `px4_msgs` definitions from that workspace in the checks below. In HIL the [ACSL Chrono Simulator](https://github.com/andrealaffly/acsl-chrono-simulator/wiki) supplied both state and time. Here the physical sensors and PX4’s EKF2 estimator supply the state. [hardware and firmware reference](https://github.com/andrealaffly/ACSL-flightstack-winged#hardware-requirements) · [Companion Computer Setup](ODroid-Setup)
 
-Before compiling the firmare, please setup the toolchain following the instructions [here](https://docs.px4.io/main/en/dev_setup/dev_env.html).
+**Bench configuration.** Remove the propellers, keep the propulsion power disconnected, and power the FCU and required sensors from their appropriate avionics supplies. Connect QGroundControl (QGC) to the Pixhawk by USB. Use the DDS agent and a ROS 2 subscriber for the observations below. The normal [ACSL](https://lafflitto.com/) flight executable runs a timed sequence that requests Offboard mode and arming, including when motor-command publication is disabled. Keep that executable off the FCU’s ROS domain during this test. [flight control sequence](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/control.cpp)
 
->[!NOTE]
-> Make sure you setup the toolchain for your specific operating system.
+### Establish the installation you have
 
->[!TIP]
-> It is recommended to compile this on Ubuntu for a smooth process. Windows and MacOS have some idiosyncrasies that are best to avoid.
+Record the FCU model and board target, firmware build, QGC version, parameter export, serial device and companion message package. The v1.15 values below describe one reference installation. Use the [PX4 ROS 2 guide](https://docs.px4.io/v1.15/en/ros2/user_guide) and [DDS topic configuration](https://docs.px4.io/v1.15/en/middleware/uxrce_dds) for that version. Check the corresponding release for a different target. A screenshot cannot identify the firmware or confirm sensor fusion.
 
+## 1. Configure PX4 for this aircraft
 
-To compile the firmware, we need to clone the latest version from the [PX4-Autopilot Github](https://github.com/PX4/PX4-Autopilot).
+| Task | What to do in QGroundControl | What to check on the bench |
+|---|---|---|
+| **Firmware** | On an already configured FCU, save a parameter backup and read the installed firmware version first. For a new Pixhawk 6C reproducing the [ACSL](https://lafflitto.com/) setup, use **Firmware → Advanced settings → Custom firmware file** and select the v1.15.0 release asset `px4_fmu-v6c_default.px4`. For another FCU, select its own board target. | Reconnect and confirm the displayed board and PX4 version. [PX4 v1.15.0 release](https://github.com/PX4/PX4-Autopilot/releases/tag/v1.15.0) · [Firmware installation](https://docs.px4.io/v1.15/en/config/firmware) |
+| **Airframe and orientation** | Select the airframe that matches the vehicle’s geometry. Set the FCU and external compass orientations to match their physical mounting. For a tailsitter, PX4 defines sensor orientation in its hover attitude. | With the aircraft level in its reference attitude, check the artificial horizon. Tilt one axis at a time and verify the indicated roll and pitch. [Airframe setup](https://docs.px4.io/v1.15/en/config/airframe) · [Board and sensor orientation](https://docs.px4.io/v1.15/en/config/flight_controller_orientation.html) |
+| **Sensors and power** | In **Sensors**, perform the accelerometer, gyroscope, level-horizon, and applicable compass calibrations. In **Power**, enter the settings for the installed battery and power module. | Keep the vehicle still during gyro calibration. Check that QGC reports completed calibrations and plausible attitude and voltage for the hardware being powered. [Accelerometer calibration](https://docs.px4.io/v1.15/en/config/accelerometer) · [Power setup](https://docs.px4.io/v1.15/en/config/battery) |
+| **Radio and outputs** | Bind the receiver and calibrate roll, pitch, yaw, and throttle. The [ACSL](https://lafflitto.com/) radio example assigns a three-position switch to Manual, Stabilized, and Offboard and a separate motor-kill switch. In **Actuators**, review the geometry and output assignments against the physical motor numbering and [ACSL](https://lafflitto.com/) mixer. | Use the radio channel monitor to verify the four stick axes, three distinct switch positions, and independent kill switch. An Offboard switch assignment can be checked while disarmed. Motor rotation and ESC calibration belong to a separate propeller-off actuator test and depend on the ESC protocol. [Radio and modes](https://docs.px4.io/v1.15/en/config/flight_mode) · [Actuator setup](https://docs.px4.io/v1.15/en/config/actuators) · [ESC calibration](https://docs.px4.io/v1.15/en/advanced_config/esc_calibration) |
 
-```bash
-git clone --recurse-submodules https://github.com/PX4/PX4-Autopilot.git
-```
+The earlier [ACSL](https://lafflitto.com/) guide records the lab’s calibration sequence and QGC screenshots. Its auto-disarm overrides are unnecessary for observing odometry with the FCU disarmed. [Original setup and screenshots](https://github.com/andrealaffly/ACSL-flightstack-winged/wiki/Pixhawk-Setup/bb44fcd0b2a52dd7a4f3ce3ebebf144415153908)
 
->[!TIP]
-> As of the time of writing, the `main` branch of the PX4-Autopilot repository corresponds to the latest v1.16.x release. If you ever need to roll back to a previous version due to a bug or issue, you can check the repository's tags to select a specific release. Once you've identified the desired version, simply run:
-> ```bash
-> git clone --branch <tag-moniker> --recurse-submodules https://github.com/PX4/PX4-Autopilot.git
-> ```
-> It is recommended to roll back to `v1.15.4` if there are any issues.
+## 2. Configure the positioning source
 
-Once, the toolchain is setup and the repository is cloned, navigate to the root folder of the cloned repository
+PX4 combines its inertial measurements with the selected aiding source. In an [ACSL](https://lafflitto.com/) flight build, the `mocap` and `vio` entries in `flight_main_params.json` select the companion-side data path. PX4’s own parameters determine which measurements EKF2 fuses. Changing the JSON alone does not configure the estimator. [Flight parameters](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/params/flight_params/flight_main_params.json) · [PX4 EKF2 guide](https://docs.px4.io/v1.15/en/advanced_config/tuning_the_ecl_ekf)
 
-```bash
-cd <path-to-repo>/PX4-Autopilot
-```
+| Positioning source | Measurement path | Configuration specific to this source |
+|---|---|---|
+| **Motion capture** | The tracking workstation sends the vehicle’s rigid-body measurements over UDP to the companion. The [ACSL](https://lafflitto.com/) receiver publishes `px4_msgs/msg/VehicleOdometry` on `/fmu/in/vehicle_visual_odometry`. | Select `mocap=true`, `vio=false` in the flight configuration. Check the rigid-body identity, lab axes, scale in meters, UDP destination, and the receiver’s configured bind address and port. A moving marker on the tracking display verifies only the workstation end of this path. [receiver](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/mocap/mocap.cpp) · [Network settings](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/config/global_config.hpp) |
+| **Visual-inertial odometry (VIO)** | The onboard tracking system estimates its motion. The [ACSL](https://lafflitto.com/) T265 driver transforms the measurements and publishes to the same visual-odometry input. | Select `mocap=false`, `vio=true`. For the T265, enter the installed camera’s serial number and mounting orientation. Measure the sensor offset relative to the aircraft center of gravity. PX4’s `EKF2_EV_POS_X/Y/Z` use body axes forward, right, down, in meters. [camera configuration](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/include/vio/vio.hpp) · [VIO publisher](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/vio/vio.cpp) |
+| **RTK GNSS** | A rover supplies GNSS observations to PX4. In the [ACSL](https://lafflitto.com/) configuration a ground base supplies corrections over the telemetry link, and PX4 forwards them to the DroneCAN rover. | Select `mocap=false`, `vio=false`. For the documented rover, enable GNSS and set `UAVCAN_ENABLE` to sensor operation with automatic node configuration. Enable `UAVCAN_SUB_GPS` for rover measurements and `UAVCAN_PUB_RTCM` for corrections over CAN, and measure `EKF2_GPS_POS_X/Y/Z` in the same body axes. Select the installed GNSS aiding with `EKF2_GPS_CTRL`. The [ACSL](https://lafflitto.com/) reference uses GNSS as the height reference. Test outdoors with clear sky and a correction link. Verify **RTK fixed** when evaluating RTK accuracy. A single-antenna position fix does not establish a stationary heading. [RTK setup](https://docs.px4.io/v1.15/en/gps_compass/rtk_gps) · [DroneCAN sensors](https://docs.px4.io/v1.15/en/dronecan/) |
 
-Compile the firmware for the Pixhawk that is specific to the Pixhawk version by running the command from the table below.
+**What the [ACSL](https://lafflitto.com/) external-vision setting actually uses.** For both motion capture and VIO, the documented setup uses `EKF2_HGT_REF = Vision` and `EKF2_EV_CTRL = 11`. In PX4 v1.15, 11 is the sum of 1 for horizontal position, 2 for vertical position, and 8 for yaw. The 3D velocity bit, worth 4, is clear. The companion can send measured velocity and PX4 can publish estimated velocity even with external velocity fusion disabled. For an indoor installation relying entirely on external positioning, review GNSS aiding and the heading source for that installation. For tuning, `EKF2_EVA_NOISE` is **angle** observation noise in radians. `EKF2_TAU_POS` and `EKF2_TAU_VEL` govern output prediction and smoothing. [PX4 v1.15 parameter definitions](https://docs.px4.io/v1.15/en/advanced_config/parameter_reference#EKF2_EV_CTRL)
 
->[!NOTE]
-> We use the Pixhawk 6C, therefore the compile command will be 
-> ```bash
-> make px4_fmu-v6c_default
-> ```
+## 3. Verify the serial link and the state received on the companion
 
+**Connect the serial link.** The [ACSL](https://lafflitto.com/) example connects a 3.3 V USB–UART adapter to the Pixhawk’s **TELEM 2** port. Match TX to RX and RX to TX, connect the signal ground, and power the companion and FCU through their intended supplies. Check the connector pinout on the actual board. On the companion the [ACSL](https://lafflitto.com/) udev rule names the adapter `/dev/ttyPixhawk`. [6C ports and pinout](https://docs.holybro.com/autopilot/pixhawk-6c/pixhawk-6c-ports) · [Companion serial setup](ODroid-Setup)
 
-| Flight Controller                      | FMU Version | PX4 Build Command                      |
-|----------------------------------------|-------------|----------------------------------------|
-| Holybro Pixhawk 6X-RT                  | FMUv6X      | `make px4_fmu-v6xrt_default`           |
-| Holybro Pixhawk 6X                     | FMUv6X      | `make px4_fmu-v6x_default`             |
-| **Holybro Pixhawk 6C**                 | **FMUv6C**  | `make px4_fmu-v6c_default`             |
-| Holybro Pixhawk 6C Mini                | FMUv6C      | `make px4_fmu-v6c_default`             |
-| Holybro Pix32 v6                       | FMUv6C      | `make px4_fmu-v6c_default`             |
-| Holybro Pixhawk 5X                     | FMUv5X      | `make px4_fmu-v5x_default`             |
-| Pixhawk 4                              | FMUv5       | `make px4_fmu-v5_default`              |
-| Pixhawk 4 Mini                         | FMUv5       | `make px4_fmu-v5_default`              |
-| CUAV V5+                               | FMUv5       | `make px4_fmu-v5_default`              |
-| CUAV V5 nano                           | FMUv5       | `make px4_fmu-v5_default`              |
-| Pixracer                               | FMUv4       | `make px4_fmu-v4_default`              |
-| Pixhawk 3 Pro                          | FMUv4pro    | `make px4_fmu-v4pro_default`           |
-| Pixhawk Mini                           | FMUv3       | `make px4_fmu-v3_default`              |
-| Pixhawk 2 (Cube Black)                 | FMUv3       | `make px4_fmu-v3_default`              |
-| mRo Pixhawk (2MB Flash)                | FMUv3       | `make px4_fmu-v3_default`              |
-| Holybro pix32                          | FMUv2       | `make px4_fmu-v2_default`              |
-| Pixfalcon                              | FMUv2       | `make px4_fmu-v2_default`              |
-| Dropix                                 | FMUv2       | `make px4_fmu-v2_default`              |
-| Pixhawk 1                              | FMUv2       | `make px4_fmu-v2_default`              |
-| Pixhawk 1 (2 MB flash)                  | FMUv3       | `make px4_fmu-v3_default`             |
+In QGC **Parameters**, set `UXRCE_DDS_CFG` to **TELEM 2** and `SER_TEL2_BAUD` to **921600**. Reassign or disable any MAVLink instance using that same port. Keep the workstation’s QGC link available, including the correction path if using RTK. Reboot the FCU and confirm the settings. Use `UXRCE_DDS_DOM_ID = 0` for this example. The HIL launcher’s domain 49 belongs to the simulation test. [PX4 v1.15 serial client and agent](https://docs.px4.io/v1.15/en/middleware/uxrce_dds)
 
-
->[!TIP]
-> It is recommended that you pick a Pixhawk with firmware version `fmu-v5` and above.
-
-Finally, plug in the Pixhawk and upload the firmware to the Pixhawk by appending `upload` to the command you picked above. For example, Pixhawk 6C will need the command
+The installed message definitions from the HIL build suffice for passive observation. **On the companion**, start the Micro XRCE-DDS Agent in one terminal. The PX4 v1.15 guide documents Agent v2.4.2. The example assumes the current account has permission to open the serial device. Leave the agent running during the test.
 
 ```bash
-make px4_fmu-v6c_default upload
+ls -l /dev/ttyPixhawk
+MicroXRCEAgent serial --dev /dev/ttyPixhawk -b 921600
 ```
 
-A sucessful upload should give an output similar to this
+Open a second terminal in the flight-stack workspace. Run each echo separately, using Ctrl+C to stop it. The workspace contains the PX4 message definitions. Best-effort subscriber QoS is compatible with PX4’s sensor-data publisher. [Firmware DDS topic list](https://github.com/PX4/PX4-Autopilot/blob/v1.15.0/src/modules/uxrce_dds_client/dds_topics.yaml) · [odometry reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/read_pix/read_pix.cpp#L44-L78)
 
 ```bash
-Erase  : [====================] 100.0%
-Program: [====================] 100.0%
-Verify : [====================] 100.0%
-Rebooting.
-
-[100%] Built target upload
+source install/setup.bash
+export ROS_DOMAIN_ID=0
+ros2 topic list
+ros2 topic echo /fmu/out/vehicle_local_position px4_msgs/msg/VehicleLocalPosition --qos-reliability best_effort
+ros2 topic echo /fmu/out/vehicle_odometry px4_msgs/msg/VehicleOdometry --qos-reliability best_effort
 ```
 
-# 2. Inital Setup
+### Verify the actual interfaces
 
-This section desribes how to set up the Flight Controller (Pixhawk 6c) for use with drone. This initial setup section deals with setting up the type of vehicle or frame in [section 2.1](#21-setting-up-the-frame), setting up and claibrating the onboard imu in [section 2.2](#22-sensor-setup-and-calibration), setting up the radio with the kill-switch and the flight modes in [section 2.3](#23-radio-setup-and-flight-modes) and finally setting up the actuators and calibrating them in [section 2.4](#24-power-and-actuator-setup-and-calibration).
+In the example domain, check the installed [message definitions](https://github.com/andrealaffly/ACSL-flightstack-winged/tree/main/src/px4_msgs/msg) against those used to build the firmware. Compare the actual DDS topic list and any namespace with the [odometry reader](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/read_pix/read_pix.cpp) and [command node](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/control/control.cpp). A message definition on disk does not establish a live publisher.
 
->[!NOTE]
-> Please note that the instructions in this section are provided for the QRBP (Quad Rotor Biplane). The isntructions for choosing a different frame are very similar. If a different frame is picked, the actuators should be configured to spin in that particular frame's orientation at the hardware level. Software switching of actuator direction of rotation is not receommended.
+```bash
+ros2 pkg prefix px4_msgs
+ros2 topic list -t
+ros2 topic info /fmu/out/vehicle_odometry --verbose
+ros2 topic info /fmu/out/vehicle_status --verbose
+ros2 topic echo /fmu/out/vehicle_status px4_msgs/msg/VehicleStatus --once --qos-reliability best_effort
+```
 
-## 2.1 Setting up the frame
+The flight code subscribes to odometry and status. The local-position topic provides an additional diagnostic where available. Inspect `arming_state` and `nav_state` using the installed [VehicleStatus constants](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/px4_msgs/msg/VehicleStatus.msg). Keep the FCU disarmed throughout this observation. A requested mode, command acknowledgment and reported state answer different questions. If status or odometry is unavailable, stop at the interface check and reconcile the firmware topic set, message revision, domain, namespace and QoS.
 
-After successfully flashing the firmware onto your Pixhawk, you need to configure the airframe before proceeding with any further setup.
+Do not launch the onboard controller to obtain these observations. Its [timed state machine](Actuator-Command-and-PX4-Interface-Reference) can issue commands. The preceding read-only checks establish only message availability and the reported state.
 
-1. **Connect the Pixhawk**  
-   Use a **USB‑C cable** to connect the Pixhawk to your groundstation.  
-   If you just compiled and flashed the firmware, **disconnect and reconnect** the Pixhawk to ensure a clean connection.
+### Check the selected source on the FCU
 
-2. **Launch QGroundControl**  
-   Open **QGroundControl** on your groundstation while the Pixhawk is connected. The software should automatically detect the flight controller.
+**Check reception and fusion separately.** In QGC’s **Analyze Tools → MAVLink Console**, use the following read-only PX4 shell commands for the selected source. With external vision, first establish a live measurement feed. If your lab has a standalone sensor-only publisher, direct it to the visual-odometry input. The collapsible procedure below is an alternative for labs using the integrated [ACSL](https://lafflitto.com/) drivers. [QGC MAVLink console](https://docs.px4.io/v1.15/en/debug/mavlink_shell)
 
-3. **Follow the Airframe Setup Guide**  
-   Once connected, follow the detailed instructions provided in the official PX4 documentation:  
-   👉 [PX4 Airframe Configuration Guide](https://docs.px4.io/main/en/config/airframe)
+| Source | PX4 console check | Evidence to look for |
+|---|---|---|
+| Motion capture or VIO | `listener vehicle_visual_odometry`, then `listener estimator_status_flags` | The **input** position and attitude follow the motion. For the 11 mask, look for `cs_ev_pos`, `cs_ev_hgt`, and `cs_ev_yaw` active, with `cs_ev_vel` clear. To check that an individual observation was accepted, inspect `listener estimator_aid_src_ev_pos` for a recent sample with `fused: True`. The height and yaw equivalents end in `_ev_hgt` and `_ev_yaw`. |
+| RTK GNSS | `listener vehicle_gps_position`, then `listener estimator_status_flags` | The rover reports fresh observations and `fix_type = 6` for RTK fixed (5 is float). Check `cs_gps` and, for the GNSS height configuration, `cs_gps_hgt`. A recent fused sample on `estimator_aid_src_gnss_pos` confirms that EKF2 accepted a horizontal position observation. |
 
-This process allows you to assign the correct frame type (e.g., quadcopter, X8, hexacopter) and ensures that all motor outputs and flight parameters align with your physical UAV configuration.  
-Completing this step is **essential** for stable flight performance and correct controller mapping within the ACSL Flightstack.
+[PX4 estimator status flags](https://github.com/PX4/PX4-Autopilot/blob/v1.15.0/msg/EstimatorStatusFlags.msg) · [PX4 horizontal aiding status](https://github.com/PX4/PX4-Autopilot/blob/v1.15.0/msg/EstimatorAidSource2d.msg)
 
-## 2.2 Sensor Setup and Calibration
+<details>
+<summary>Bench option for the integrated motion-capture or VIO driver</summary>
 
-Once your Pixhawk has been connected and the airframe configured, the next step is to **calibrate all onboard sensors** using *QGroundControl*. Sensor calibration ensures accurate flight data, stable control behavior, and proper navigation — all of which are critical for flight safety.
+The repository starts its sensor driver and flight control node together. To exercise that driver on a disarmed bench, isolate the [ACSL](https://lafflitto.com/) process on a separate ROS domain and forward **only the external-vision measurement** to the FCU. The example below uses domain **41** for the source and domain **0** for the physical FCU. Use 41 only when it is free of flight controllers and other bridges on your lab network. This option requires a flight-path build (`SIMULATION_LOCKSTEP = 0`), the appropriate `mocap` or `vio` selection, and the serial agent running on domain 0. The return path carries fused odometry to the isolated reader. [node startup](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/flight_bridge/flight_bridge.cpp) · [ROS 2 domain bridge](https://github.com/ros2/domain_bridge)
 
-> **IMPORTANT**  
-> Calibration should be performed **whenever** a sensor is replaced, the flight controller is remounted, or external conditions (such as temperature) have shifted significantly.
+1. With the normal flight process stopped, keep the FCU and serial agent on domain 0. From the companion workspace root, source `install/setup.bash`. Check the graphs with `ROS_DOMAIN_ID=0 ros2 topic list` and `ROS_DOMAIN_ID=41 ros2 topic list`. The physical FCU’s `/fmu/out/` topics should appear only on 0. Keep the propellers removed and propulsion disconnected.
+2. Save the following as `vision-bench.yaml` in the workspace root. This is the entire forwarding configuration.
 
-### 2.2.1 🧭 Overview
+```yaml
+name: acsl_vision_bench
+from_domain: 41
+to_domain: 0
+topics:
+  fmu/in/vehicle_visual_odometry:
+    type: px4_msgs/msg/VehicleOdometry
+    qos:
+      reliability: best_effort
+  fmu/out/vehicle_odometry:
+    type: px4_msgs/msg/VehicleOdometry
+    from_domain: 0
+    to_domain: 41
+    qos:
+      reliability: best_effort
+```
 
-*QGroundControl* guides the user through the calibration of each sensor step‑by‑step. The main sensors that require calibration during first‑time setup are:
+3. For a binary ROS installation, install the bridge if needed with `sudo apt install "ros-$ROS_DISTRO-domain-bridge"`. For a source-built ROS distribution, use the domain-bridge source-build instructions linked above. Start `ros2 run domain_bridge domain_bridge ./vision-bench.yaml` in the sourced shell. In a second terminal, from the same workspace root, start the integrated source with its domain set explicitly **inside** the privileged shell the [ACSL](https://lafflitto.com/) executor uses.
 
-- **Accelerometer**  
-- **Gyroscope**  
-- **Compass (Magnetometer)**  
+```bash
+sudo bash -c 'source ./install/setup.bash && export ROS_DOMAIN_ID=41 && exec ros2 run acsl_flight start'
+```
 
-Each of these sensors provides specific flight data for orientation, position, and stabilization. Proper calibration ensures consistent performance during flight.
+4. On domain 0, check that the vision messages arrive and that QGC continues to show **Disarmed**. Use `ros2 topic info --verbose /fmu/in/vehicle_command` and `ros2 topic info --verbose /fmu/in/actuator_motors` to confirm that neither the [ACSL](https://lafflitto.com/) controller nor the bridge is a publisher on those topics in domain 0. Stop the isolated source and bridge with Ctrl+C when the observations are complete.
 
-### 2.2.2 🪫 Accelerometer Calibration
+</details>
 
-The **accelerometer** measures the linear acceleration of the aircraft on its three axes and helps determine attitude when combined with gyroscope data.
+### Check the motion at the controller input
 
-**Steps:**
-1. Open **QGroundControl** and connect your vehicle.
-2. Select **Vehicle Setup → Sensors**.
-3. Click **Accelerometer** to begin calibration.
-4. Follow the on‑screen instructions to **position the vehicle** in each orientation shown.
-5. Hold the vehicle still until each orientation turns **green** in *QGroundControl*.
-6. When all positions are complete, the progress bar and all orientation images will indicate *Calibration complete*.
+First confirm that `xy_valid` and `z_valid` are true for the position checks. In odometry, look for advancing sample timestamps and finite values. For the PX4 v1.15 EKF2 output, `pose_frame = 1` and `velocity_frame = 1` designate north–east–down (NED). The body axes are forward–right–down (FRD). For an indoor heading established by the tracking system, identify the physical directions assigned to the local horizontal axes. Use changes from the initial reading to carry out the following checks. [Odometry fields and units](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/px4_msgs/msg/VehicleOdometry.msg)
 
->[!NOTE]
-> The accelerometer calibration uses a least‑squares algorithm — exact 90‑degree orientations are not required, but the vehicle must remain still in each position.
+| Move the disarmed aircraft by hand | Expected response on `/fmu/out/vehicle_odometry` |
+|---|---|
+| Keep it still and level. | Position remains near its initial value within the source’s accuracy. Linear velocity (m/s) and body angular velocity (rad/s) settle near zero. |
+| Lift it through a measured vertical distance and hold. | `position[2]` **decreases** by approximately the lift distance in meters. A 0.30 m lift gives a change near −0.30 m if the source resolves it. `velocity[2]` is negative while rising and approaches zero after stopping. |
+| Keeping heading fixed, translate it a measured distance first along local +X, then along local +Y. | The first motion mainly increases `position[0]`. The second mainly increases `position[1]`. For geographically aligned NED these directions are north and east. Choose a displacement large enough to resolve with the selected source. |
+| Keep it level and turn the nose clockwise as seen from above, then stop. | `angular_velocity[2]` is **positive during the turn** and returns near zero when stationary. Attitude `q` changes and then holds the new orientation. It is a scalar-first quaternion. |
 
-For more details, see the official PX4 documentation on [Accelerometer Calibration](https://docs.px4.io/main/en/config/accelerometer).
+**Completion criterion.** The FCU remains disarmed, the selected source is being fused, and the companion sees repeatable motion on the correct axis, with the expected sign and scale. If the agent connects but ROS shows no samples, check the domain, message definitions, and subscriber QoS. If samples arrive but a motion check fails, compare the source measurement on the FCU with the fused output before changing controller gains. The [ACSL](https://lafflitto.com/) flight reader later subtracts an initial position offset and, for motion capture or VIO, an initial yaw offset. The bench echo shows the PX4 estimate **before** those corrections. [state processing](https://github.com/andrealaffly/ACSL-flightstack-winged/blob/main/src/acsl_flight/src/read_pix/read_pix.cpp)
 
-### 2.2.3 🔄 Gyroscope Calibration
+## Implementation references
 
-The **gyroscope** measures rotational rate and is essential for stabilizing the vehicle in flight.
+- [State interfaces](Sensor-and-State-Estimation-Reference).
+- [Frames and timing](Coordinate-Frames-Units-and-Timing).
+- [PX4 command interface](Actuator-Command-and-PX4-Interface-Reference).
 
-**Steps:**
-1. In **QGroundControl**, navigate to **Vehicle Setup → Sensors**.
-2. Select **Gyroscope**.
-3. Place the vehicle on a **flat, stable surface**.
-4. Click **OK** to start calibration.
-5. Keep the vehicle completely **still** until calibration completes.
+---
 
->[!TIP] 
-> If the vehicle is moved during calibration, *QGroundControl* will automatically restart the process.
-
-For official instructions, refer to [Gyroscope Calibration](https://docs.px4.io/main/en/config/gyroscope).
-
-### 2.2.4 🧲 Compass (Magnetometer) Calibration
-
-The **compass** (or magnetometer) measures the Earth’s magnetic field to determine the UAV’s heading. This calibration is crucial for correct yaw orientation and GPS navigation.
-
-**Steps:**
-1. In **QGroundControl**, go to **Vehicle Setup → Sensors**.
-2. Select **Compass**.
-3. Follow the on‑screen prompts to **rotate the vehicle** slowly along multiple axes.
-4. The software will indicate success once all required orientations are calibrated.
-
->[!CAUTION]
-> Perform compass calibration **outdoors**, away from metallic objects or electromagnetic interference (benches, laptops, power lines, etc.).
-
-Further information can be found in the [Compass Calibration Guide](https://docs.px4.io/main/en/config/compass).
-
-### 2.2.5 ✅ Final Check
-
-Once all sensors are calibrated:
-- Ensure *QGroundControl* shows **green indicators** for each sensor.
-- Power‑cycle the flight controller to save all changes.
-- Verify that the **Horizon Level** and **Compass Heading** appear correct before arming.
-
-Proper sensor calibration is the foundation of a stable and reliable ACSL Flightstack‑based system. Performing it carefully ensures optimal flight performance and safe operation.
-
-## 2.3 Radio Setup and Flight Modes
-
-Before performing any manual or autonomous flight, it is important to set up and calibrate your **radio control (RC)** system and verify that all flight modes are correctly assigned in *QGroundControl (QGC)*. Proper configuration ensures safe, reliable, and responsive control during both test and mission flights.
-
-### 2.3.1 Binding the Receiver
-
-Before calibrating the radio, ensure the **transmitter** and **receiver** are bound according to the manufacturer’s instructions. Each radio manufacturer uses different binding procedures — refer to your RC system's manual for exact steps.
-
-Typical binding steps:
-1. Power on the aircraft or connect the receiver to the Pixhawk.
-2. Place the receiver in **bind mode** (option in QGroundControl or a button on the receiver).
-3. Power on the **transmitter** and activate its binding function.
-4. Wait until both devices indicate a successful link.
-
-### 2.3.2 Performing the Calibration
-
-Follow these steps in QGroundControl:
-
-1. Open *QGroundControl* and connect your vehicle via USB.
-2. Select the **Gear icon → Vehicle Setup → Radio** tab.
-3. Click **OK** to begin calibration.
-4. Move each stick as indicated on the on‑screen transmitter diagram — including full-range movements for **throttle, roll, pitch,** and **yaw**.
-5. When prompted, move all switches and knobs through their entire range (you can observe changes in the **Channel Monitor**).
-6. Press **Next** when finished to save your calibration.
-
->[!TIP]
-> Ensure sticks and switches return to their normal positions after calibration. You can revisit this menu anytime to verify channel outputs before flight.
-
-For detailed guidance, consult the official [PX4 Radio Control Setup Guide](https://docs.px4.io/main/en/config/radio).
-
-### 2.3.3 🕹️ Flight Mode Configuration
-
-Flight modes define how the autopilot interprets control inputs and behaves under certain conditions. These modes can range from full manual control to complete autonomy.
-
-PX4 supports assigning up to **six flight modes** using a single mode channel (typically linked to a toggle or 3‑way switch on the transmitter).
-
-**Configuration Procedure:**
-
-1. With the transmitter powered on, open *QGroundControl* and go to  
-   **Vehicle Setup → Flight Modes**.
-2. Select the **Mode Channel** (usually Channel 5, 6, 7 or 8, depending on your radio).
-3. Assign the modes as follows:
-
-| Mode Slot | Flight Mode | Description |
-|------------|--------------|-------------|
-| **1–2** | Manual | Direct pilot control with no stabilization |
-| **3–4** | Stabilized | Autopilot assists with roll and pitch leveling |
-| **5–6** | Offboard | Vehicle responds to external commands from a companion computer or GCS |
-
-4. Move your transmitter’s **mode switch** to verify each position triggers the correct mode. The active mode will be highlighted (yellow) in QGroundControl.
-5. Confirm mode switching in the **Channel Monitor**, ensuring the values change consistently.
-
->[!NOTE]
-> A **3‑way switch** is required for proper mode selection. Radios without this feature will need a workaround (e.g., combining two smaller switches) to enable access to all assigned modes — particularly Offboard flight.
-
-For additional configuration details, refer to the official [PX4 Flight Mode Setup Guide](https://docs.px4.io/main/en/config/flight_mode).
-
->[!TIP]
->Our configuration uses the **Spektrum DX9** transmitter paired with a compatible **DSMX receiver** connected via the **DSM port** on the Pixhawk. The DX9 offers a simple and stable setup process, and binding can be performed directly within *QGroundControl* using the **Spektrum Bind** feature.
->
-> This configuration is widely recommended because it allows for **quick calibration**, **reliable channel mapping**, and **fully supports 3‑way switch mode selection**, making it one of the **easiest and most reliable radio setups** for use with PX4 and ACSL Flightstack.
-
-
-## 2.4 Power and Actuator Setup and Calibration
-
-Proper configuration of actuators, ESCs, and motor outputs is critical to ensure correct motor direction, control responsiveness, and system safety. The following steps outline the general procedure using *QGroundControl*. Exact details may vary slightly depending on your platform configuration and vehicle type.
-
-### 2.4.1 ⚙️ Actuator Setup
-
-In this step, the actuator outputs are assigned and tested.
-
-**Procedure:**
-1. Open *QGroundControl* and navigate to  
-   **Vehicle Setup → Actuators**.
-2. Verify that the correct geometry is shown for your selected airframe (e.g., quadcopter, X8, or fixed‑wing).
-3. Map motors, servos, and other control actuators to the appropriate output channels.
-4. Test each actuator using the **Actuator Testing** section to confirm movement and direction.
-
->[!NOTE]
-> Only mapped outputs are active. Ensure all outputs correspond to the flight configuration of your selected airframe.
-
-For detailed information, refer to the [PX4 Actuator Configuration Guide](https://docs.px4.io/main/en/config/actuators).
-
-### 2.4.2 🔌 ESC Calibration
-
-Electronic Speed Controller (ESC) calibration ensures that all motors respond consistently to throttle commands.  
-This procedure must always be done **without propellers** attached.
-
-**Procedure:**
-1. Remove all propellers.
-2. In *QGroundControl*, go to **Settings → Power**.
-3. Press **Calibrate** and follow the on‑screen prompts.
-4. When instructed, power the ESCs by connecting the battery — calibration will begin automatically.
-5. Wait until the ESCs complete their beeping sequence and calibration is confirmed.
-6. Disconnect the battery when prompted.
-
->[!CAUTION]
-> Never perform ESC calibration with propellers attached. Motors may spin unexpectedly at full speed.
-
-For additional information, see the [PX4 ESC Calibration Guide](https://docs.px4.io/main/en/advanced_config/esc_calibration).
-
-### 2.4.3 🧭 Motor and ESC Verification
-
-After configuration and calibration, validate the motor direction, order, and individual response.
-
-**Procedure:**
-1. Navigate to **Vehicle Setup → Motors** in *QGroundControl*.
-2. Enable motor testing (safety switch must be pressed if available).
-3. Spin each motor individually to ensure:
-   - The motor spins in the correct direction.
-   - The motor order matches the frame diagram.
-4. Adjust wiring of the ESC if necessary, **do not** use sofware to switch the motor direction.
-
-> [!CAUTION]
-> If using DShot ESCs, motor direction can be reversed via software commands — do not use this feature for ACSL Flightstack setups. Always ensure correct motor direction through wiring.
-
-You can find in‑depth details in the [PX4 ESCs and Motors Guide](https://docs.px4.io/main/en/peripherals/esc_motors).
-
-# 3. Parameter Settings  
-
-**After** setting up and calibrating the *sensors*, *actuators*, *radio*, *flight modes* and *battery*, we can proceed to set up the parameters.
-
-Parameters are present in *vehicle info-> Parameters* in the QGroundcontrol app as shown below
-
-![Go to Parameters Tab on QGroundcontrol](images/Pixhawk_Parameters/parameters_px4.jpg)
-*[Figure 6](#figure-6): Go to Parameters Tab on QGroundcontrol*
-
->[!TIP]
-> Please see the image below **if you are asked to reboot the Pixhawk** after a parameter is set
->
->![How to Reboot Pixhawk](images/Pixhawk_Parameters/reboot_option.png)
->
-> *[Figure 7](#figure-7): How to Reboot Pixhawk*
-
-Some parameters that are common for all three modes are to be set as follows:
-
-To ensure proper operation in *Offboard mode* and set up communication with *ROS2* via an *ODroid*, configure the following PX4 parameters.
-
-**_Auto-Disarm Prevention and Arm Switch Configuration_**
-
-| **Parameter**        | **Value**     | **Explanation** |
-|----------------------|---------------|------------------|
-| `COM_DISARM_PRFLT`   | `-1.0`        | Prevents automatic disarming while waiting in *Offboard* mode. Any negative value disables the preflight disarm timeout. |
-| `COM_DISARM_LAND`    | `-1.0`        | Prevents automatic disarming after landing (or false detection of landing). |
-| `COM_ARM_SWISBTN`    | `Enabled`     | Enables use of a *momentary switch* for arming the vehicle. |
-
-**_ROS2 Communication Setup (Pixhawk ↔ Odroid)_**
-
-| **Parameter**        | **Value**     | **Explanation** |
-|----------------------|---------------|------------------|
-| `UXRCE_DDS_CFG`      | `TELEM 2`     | Sets the XRCE-DDS communication interface to use *TELEM 2* for ROS2. |
-| `SER_TEL2_BAUD`      | `921600 8N1`  | Sets the baud rate and serial format for *TELEM 2*. |
-| `MAV_1_CONFIG`       | `Disabled`    | Disables *MAVLink* on port 1 to free up resources or avoid conflicts. |
-| `MAV_2_CONFIG`       | `Disabled`    | Disables *MAVLink* on port 2 for the same reason. |
-
-
->[!WARNING]
-> After setting the `UXRCE_DDS_CFG` parameter, make sure to **reboot** the vehicle for changes to take effect.
-
-
-
-#### 3.1 MOCAP Configuration
-
-**_PX4 EKF2 and Sensor Configuration for MOCAP-Sensor Fused Positioning_**
-
-Use the following parameter settings to configure the PX4 system for mocap sensor fused positioning without relying on GPS or magnetometers. These settings are especially useful for indoor or GPS-denied environments.
-
-**_Sensor and System Configuration_**
-
-| **Parameter**       | **Value**       | **Explanation** |
-|---------------------|------------------|------------------|
-| `SYS_HAS_GPS`       | `Disabled`       | Disables GPS to avoid attempting fusion with GPS data. |
-| `SYS_HAS_MAG`       | `0`              | Disables use of magnetometer. |
-| `UAVCAN_ENABLE`     | `Disabled`       | Disables UAVCAN (used for CAN-based peripherals). |
-
-**_EKF2 Configuration for Vision Input_**
-
-| **Parameter**         | **Value**             | **Explanation** |
-|------------------------|------------------------|------------------|
-| `EKF2_HGT_REF`         | `Vision`              | Uses vision-based height reference for altitude estimation. |
-| `EKF2_EV_CTRL`         | `11`                  | Enables use of external vision for position and velocity. |
-| `EKF2_MAG_TYPE`        | `Automatic`           | Lets EKF choose whether or not to use magnetometer data. |
-| `EKF2_RNG_CTRL`        | `Disable range fusion`| Disables rangefinder data in EKF fusion. |
-| `EKF2_TAU_POS`         | `0.1`                 | Vision position data time constant (lower = faster adaptation). |
-| `EKF2_TAU_VEL`         | `0.1`                 | Vision velocity data time constant. |
-| `EKF2_EVP_NOISE`       | `0.01`                | Noise value for vision position observation. |
-| `EKF2_EVV_NOISE`       | `0.01`                | Noise value for vision velocity observation. |
-| `EKF2_EVA_NOISE`       | `2.87`                | Noise value for vision acceleration observation. |
-| `EKF2_EV_NOISE_MD`     | `Default`             | Mode for adjusting vision noise (leave as default unless tuning). |
-
-> [!NOTE]
-> **_Reference_** : [PX4 EKF2 Tuning Guide](https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html)
-
-
-#### 3.2 VIO Configuration
-
-**_PX4 EKF2 and Sensor Configuration for VIO-Sensor Fused Positioning_**
-
-Use the following parameter settings to configure the PX4 system for VIO sensor fused positioning without relying on GPS or magnetometers. These settings are especially useful for indoor or GPS-denied environments.
-
-**_Sensor and System Configuration_**
-
-| **Parameter**       | **Value**       | **Explanation** |
-|---------------------|------------------|------------------|
-| `SYS_HAS_GPS`       | `Disabled`       | Disables GPS to avoid attempting fusion with GPS data. |
-| `SYS_HAS_MAG`       | `0`              | Disables use of magnetometer. |
-| `UAVCAN_ENABLE`     | `Disabled`       | Disables UAVCAN (used for CAN-based peripherals). |
-
-**_EKF2 Configuration for Vision Input_**
-
-| **Parameter**         | **Value**             | **Explanation** |
-|------------------------|------------------------|------------------|
-| `EKF2_HGT_REF`         | `Vision`              | Uses vision-based height reference for altitude estimation. |
-| `EKF2_EV_CTRL`         | `11`                  | Enables use of external vision for position and velocity. |
-| `EKF2_MAG_TYPE`        | `Automatic`           | Lets EKF choose whether or not to use magnetometer data. |
-| `EKF2_RNG_CTRL`        | `Disable range fusion`| Disables rangefinder data in EKF fusion. |
-| `EKF2_TAU_POS`         | `NEEDS TUNING`        | Vision position data time constant. Tune this parameter following the [PX4 EKF2 Tuning Guide](https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html). |
-| `EKF2_TAU_VEL`         | `NEEDS TUNING`        | Vision velocity data time constant. Refer to the [PX4 EKF2 Tuning Guide](https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html) for adjustment procedure. |
-| `EKF2_EVP_NOISE`       | `NEEDS TUNING`        | Noise value for vision position observation. See [PX4 EKF2 Tuning Guide](https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html) for tuning steps. |
-| `EKF2_EVV_NOISE`       | `NEEDS TUNING`        | Noise value for vision velocity observation. Tune as described in the [PX4 EKF2 Tuning Guide](https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html). |
-| `EKF2_EVA_NOISE`       | `NEEDS TUNING`        | Noise value for vision acceleration observation. Adjust according to [PX4 EKF2 Tuning Guide](https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html). |
-| `EKF2_EV_NOISE_MD`     | `Default`             | Mode for adjusting vision noise (leave as default unless tuning). |
-
-> [!NOTE]
-> **_Reference_** : [PX4 EKF2 Tuning Guide](https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf.html)
-
-
-#### 3.3 RTK GPS Configuration
-
-**_PX4 EKF2 and Sensor Configuration for RTK-GPS Fused Positioning_**
-
-Use the following parameter settings to configure the PX4 system for the RTK-GPS sensor connected to the `CAN 1` and `CAN 2` ports. These settings are especially useful for outdoor testing.
-
-**_Sensor and System Configuration_**
-
-| **Parameter**       | **Value**                   | **Explanation**                                           |
-|---------------------|-----------------------------|-----------------------------------------------------------|
-| `SYS_HAS_GPS`       | `Enabled`                   | Enables the GPS EKF modules. |
-| `SYS_HAS_MAG`       | `1`                         | Enables use of magnetometer. |
-| `UAVCAN_ENABLE`     | `Sensors Automatic config`  | Enables UAVCAN (used for CAN-based peripherals) and sets up the nodes. |
-| `UAVCAN_PUB_RTCM`   | `Enabled`                   | Enables the publication of base corrections to the rover. |
-| `UAVCAN_PUB_MBD`    | `Disabled`                  | Disables publishing of moving baseline data RTCM. |
-| `UAVCAN_SUB_IMU`    | `Enabled`                   | **_IF_** present, the IMU data on the GPS module is fused by the EKF. |
-| `MAV_PROTO_VER`     | `2`                         | Sets the MAVLINK messaging format to MAVLINK 2, better for communication. |
-
-
-**_EKF2 Configuration for GPS-RTK Fusion_**
-
-| **Parameter**         | **Value/Setting** | **Explanation & Action**                                                                                           |
-|-----------------------|-------------------|--------------------------------------------------------------------------------------------------------------------|
-| `EKF2_HGT_REF`        | GPS               | Prioritizes GPS-derived altitude over barometric sensors. Use this if GPS altitude is reliable and barometer readings drift (e.g., due to weather changes). |
-| `EKF2_MAG_TYPE`       | Automatic         | Lets the EKF auto-detect magnetometer type (e.g., internal vs. external). Verify magnetometer calibration in Mission Planner if facing yaw issues. |
-| `EKF2_RNG_CTRL`       | Disabled          | Disables fusion of rangefinder data. Enable only if using a terrain-relative sensor (e.g., Lidar) for precision landing. |
-| `EKF2_OF_CTRL`        | Disabled          | Disables optical flow data fusion. Enable if using a downward-facing optical flow sensor (e.g., in GPS-denied indoor flights). |
-
-**_GPS Physical Offsets_**
-
-> [!CAUTION]
-> **GPS Position Offsets in NED Body Frame**  
-> The values for `EKF2_GPS_POS_X`, `EKF2_GPS_POS_Y`, and `EKF2_GPS_POS_Z` **must** be specified in **meters** relative to the Pixhawk's NED (North-East-Down) body frame.  
->   
-> **Key Considerations:**  
-> - **Units Matter:** Using centimeters, inches, or other units will cause severe navigation errors.  
-> - **Coordinate System for NED FRAME:**  
->   - **+X**: Forward direction from Pixhawk's perspective.  
->   - **+Y**: Right direction from Pixhawk's perspective.  
->   - **+Z**: Downward direction (below the Pixhawk).  
-> - **Measurement Tip:** Get the data from the solidworks model. 
->
-> **Troubleshooting:**  
-> If your drone shows erratic position hold or drift:  
-> 1. Check if your HDOP and VDOP values in QGroundControl are at or below 0.8 and 1.1 respectively. If not, wait for it to center in and your GPS must go to *`3D RTK GPS Lock (fixed)`*.
-> 2. Double-check offset signs and units.  
-> 3. Use the `ekf2_innovations` log to identify GPS position/velocity mismatches.  
-> 4. Go to the [PX-4 Documentation](https://docs.px4.io/main/en/gps_compass/rtk_gps.html) for more troubleshooting tips.
-
-
-
-| **Parameter**        | **Action Required**                                                                                       |
-|----------------------|----------------------------------------------------------------------------------------------------------|
-| `EKF2_GPS_POS_X`     | Measure and input the GPS module’s X-offset (front/back) from the drone’s center in meters. Example: `0.05` for 5 cm forward. |
-| `EKF2_GPS_POS_Y`     | Measure and input the GPS module’s Y-offset (left/right) from the drone’s center in meters. Example: `-0.03` for 3 cm left. |
-| `EKF2_GPS_POS_Z`     | Measure and input the GPS module’s Z-offset (up/down) from the drone’s center in meters. Example: `0.10` for 10 cm above.    |
-
-**_GPS Noise Tuning_**
-
-| **Parameter**        | **Value** | **Explanation**                                                                                 |
-|----------------------|-----------|-------------------------------------------------------------------------------------------------|
-| `EKF2_GPS_V_NOISE`   | 0.2       | Sets velocity measurement noise (standard deviation in m/s). Lower = more trust in GPS speed data. |
-| `EKF2_GPS_P_NOISE`   | 0.2       | Sets position measurement noise (standard deviation in meters). Lower = more trust in GPS location data. |
-
-> [!NOTE]
-> **GPS Noise Parameters (`V_NOISE` and `P_NOISE`):**
-> - **Default Values:** Both default to `0.3` in PX4. Your settings (`0.2`) slightly increase trust in GPS data.
-> - **When to Adjust:**  
->   - *Decrease* (e.g., `0.1`) if using a high-precision GPS (e.g., RTK) in open-sky environments.  
->   - *Increase* (e.g., `0.4`) if GPS signals are noisy (e.g., urban canyons in San Francisco).  
-> - **Tuning Tip:** Monitor `ekf2_innovations` in logs. Large velocity/position innovations (residuals) indicate mismatched sensor data; adjust noise parameters to balance fusion stability.
+[← Previous · Companion computer setup](ODroid-Setup) · [Next · Troubleshooting →](Troubleshooting)

@@ -1,0 +1,109 @@
+diff --git a/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.hpp b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.hpp
+index 525dc70..eeb93ab 100644
+--- a/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.hpp
++++ b/src/acsl_flight/include/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.hpp
+@@ -110,6 +110,9 @@ class lab_quadm: public controller_base
+ 
+     private:
+       // Implementing functions from controller_base
++      double assumed_mass_kg_ = MASS;
++      bool outer_adaptation_enabled_ = true;
++
+       void read_params(const std::string& jsonFile);
+       void init();
+       void validateGains() const;
+diff --git a/src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json b/src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json
+index 812f653..a919762 100644
+--- a/src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json
++++ b/src/acsl_flight/params/control_algorithms/quadm/LAB_QUADM/gains_LAB_QUADM.json
+@@ -1,5 +1,7 @@
+ {
+ "TRANSLATIONAL": {
++    "assumed_mass_kg": 1.28941154,
++    "outer_adaptation_enabled": true,
+   "KP_refmod_translational": {
+       "scaling_coef": 1.0,
+       "matrix": [
+diff --git a/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp
+index 7026d0c..ed931c6 100644
+--- a/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp
++++ b/src/acsl_flight/src/control/platforms/quadm/control_algorithms/LAB_QUADM/LAB_QUADM_TD.cpp
+@@ -50,6 +50,8 @@ $$ $$\$$ |$$ |  $$ |$$ |  $$ |$$ |  $$ |$$ |\$  /$$ |
+ */
+ 
+ #include "LAB_QUADM_TD.hpp"
++#include <cmath>
++#include <stdexcept>
+ #include "control_law_helpers.hpp"     // Shared control law helpers
+ 
+ namespace _quadm_{
+@@ -83,6 +85,23 @@ void lab_quadm::read_params(const std::string& jsonFile) {
+     nlohmann::json j;
+     file >> j;
+ 
++  // Read the two controls once. Missing fields must not silently select another trial.
++  const auto& experiment = j.at("TRANSLATIONAL");
++  const auto& mass = experiment.at("assumed_mass_kg");
++  const auto& enabled = experiment.at("outer_adaptation_enabled");
++  if (!mass.is_number() || !enabled.is_boolean()) {
++    throw std::invalid_argument("LAB_QUADM requires numeric mass and Boolean adaptation flag");
++  }
++  assumed_mass_kg_ = mass.get<double>();
++  if (!std::isfinite(assumed_mass_kg_) || assumed_mass_kg_ <= 0.0 ||
++      !std::isfinite(1.0 / assumed_mass_kg_)) {
++    throw std::invalid_argument("LAB_QUADM requires positive finite mass and finite reciprocal");
++  }
++  outer_adaptation_enabled_ = enabled.get<bool>();
++  FLIGHTSTACK_INFO(MsgSource::CONTROL, "LAB_QUADM assumed mass [kg]", assumed_mass_kg_);
++  FLIGHTSTACK_INFO(MsgSource::CONTROL, "LAB_QUADM outer loop",
++                   outer_adaptation_enabled_ ? "adaptive" : "fixed-gain");
++
+   // Controller matrices ----------------------------------------------------------------------------------------------
+   // Translational parameters
+   cip.Kp_refmod_tran = jsonToScaledMatrix<double, 3, 3>(j["TRANSLATIONAL"]["KP_refmod_translational"]);
+@@ -178,7 +197,7 @@ void lab_quadm::init() {
+ 
+   // Initialize to zero the 6x3 matrix and set the bottom 3x3 block as follows
+   initMat(cip.B_ref_tran);
+-  cip.B_ref_tran.block<3, 3>(3, 0) = (1.0 / MASS) * Matrix3d::Identity();
++  cip.B_ref_tran.block<3, 3>(3, 0) = (1.0 / assumed_mass_kg_) * Matrix3d::Identity();
+ 
+   // Solve the continuous Lyapunov equation to compute P_translational
+   cip.P_tran = RealContinuousLyapunovEquation(cip.A_ref_tran, cip.Q_tran);
+@@ -386,7 +405,7 @@ void lab_quadm::compute_translational_control_in_I()
+   cim.e_tran_pos_ref << csm.x_tran_ref.head<3>() - cim.r_user;
+ 
+   // Compute the refernce command input [reference model - user_defined_trajectory]
+-  cim.r_cmd_tran << MASS * ( - cip.Ki_refmod_tran * csm.e_tran_pos_ref_I      // Integral term
++  cim.r_cmd_tran << assumed_mass_kg_ * ( - cip.Ki_refmod_tran * csm.e_tran_pos_ref_I      // Integral term
+                               + cip.Kp_refmod_tran * cim.r_user                // Proportional term
+                               + cip.Kd_refmod_tran * cim.r_dot_user            // Derivative term
+                               + cim.r_ddot_user );                             // Feedforward term
+@@ -396,11 +415,25 @@ void lab_quadm::compute_translational_control_in_I()
+                       + cip.B_ref_tran * cim.r_cmd_tran;
+ 
+   // Compute the baseline control input
+-  cim.mu_tran_baseline << MASS*( - cip.Kp_tran * cim.e_tran_pos               // Proportional term
++  cim.mu_tran_baseline << assumed_mass_kg_*( - cip.Kp_tran * cim.e_tran_pos               // Proportional term
+                                   - cip.Kd_tran * cim.e_tran_vel               // Derivative term
+                                   - cip.Ki_tran * csm.e_tran_pos_I             // Integral term
+                                   + cim.x_tran_ref_dot.tail<3>() )             // Feedforward term
+-                                  - MASS * G * e3_basis;                       // Weight Dynamic inversion term
++                                  - assumed_mass_kg_ * G * e3_basis;                       // Weight Dynamic inversion term
++
++  // This switch is constant for the run. Leave the reference, filters and inner loop active.
++  if (!outer_adaptation_enabled_) {
++    cim.K_hat_x_tran_dot.setZero();
++    cim.K_hat_r_tran_dot.setZero();
++    cim.Theta_hat_tran_dot.setZero();
++    cim.dead_zone_value_translational = 0.0;
++    cim.proj_op_activated_K_hat_x_translational = false;
++    cim.proj_op_activated_K_hat_r_translational = false;
++    cim.proj_op_activated_Theta_hat_translational = false;
++    cim.mu_tran_adaptive.setZero();
++    cim.mu_tran_I = cim.mu_tran_baseline;
++    return;
++  }
+ 
+   // Outer loop regressor (aerodynamic drag term), in the inertial frame like the force it corrects
+   double v_I_norm = cim.x_tran_vel.norm();
